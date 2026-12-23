@@ -1,0 +1,6 @@
+{
+  "name": "Greenleaf Bistro",
+  "description": "Excel-native restaurant management system with live two-way .xlsx sheet editing, table QR ordering, kitchen display, POS register, English voice alerts, staff mobile notifications, and an online storefront.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

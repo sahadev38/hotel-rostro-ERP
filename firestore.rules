@@ -1,0 +1,1041 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Primitives ----------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSku(sku) {
+      return sku is string && sku.size() >= 2 && sku.size() <= 24 && sku.matches('^[A-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailDocId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 120 && id.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'sahadev38@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isStaff() {
+      return isSignedIn() && (
+        (exists(/databases/$(database)/documents/staff/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true) ||
+        (isVerified() &&
+          exists(/databases/$(database)/documents/staffInvites/$(request.auth.token.email.lower())) &&
+          get(/databases/$(database)/documents/staffInvites/$(request.auth.token.email.lower())).data.active == true)
+      );
+    }
+
+    function isStaffOrAdmin() {
+      return isAdmin() || isStaff();
+    }
+
+    function isNonNegNumber(val, maxVal) {
+      return (val is int || val is float) && val >= 0 && val <= maxVal;
+    }
+
+    function isSignedNumber(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidMenuItem(data) {
+      return data.keys().hasAll(['sku', 'name', 'category', 'station', 'price', 'cost', 'stockQty', 'available', 'prepMinutes']) &&
+        data.keys().hasOnly(['sku', 'name', 'nameNp', 'category', 'station', 'price', 'cost', 'stockQty', 'available', 'isCombo', 'comboItems', 'description', 'imageUrl', 'prepMinutes', 'updatedAt']) &&
+        isValidSku(data.sku) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        isOptionalString(data, 'nameNp', 80) &&
+        data.category in ['Brunch', 'Bowls & Salads', 'Flatbreads', 'Espresso Bar', 'Pastries'] &&
+        data.station in ['Hot Kitchen', 'Espresso Bar', 'Bakery'] &&
+        isNonNegNumber(data.price, 50000) &&
+        isNonNegNumber(data.cost, 50000) &&
+        isNonNegNumber(data.stockQty, 100000) &&
+        data.available is bool &&
+        (!('isCombo' in data) || data.isCombo is bool) &&
+        isOptionalString(data, 'comboItems', 200) &&
+        isNonNegNumber(data.prepMinutes, 240) &&
+        isOptionalString(data, 'description', 240) &&
+        isOptionalString(data, 'imageUrl', 240) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidModifierOption(data) {
+      return data.keys().hasAll(['code', 'group', 'name', 'priceDelta', 'costDelta', 'selectionType', 'categories', 'available']) &&
+        data.keys().hasOnly(['code', 'group', 'name', 'priceDelta', 'costDelta', 'selectionType', 'categories', 'available', 'updatedAt']) &&
+        isValidSku(data.code) &&
+        data.group is string && data.group.size() >= 1 && data.group.size() <= 40 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        isNonNegNumber(data.priceDelta, 10000) &&
+        isNonNegNumber(data.costDelta, 10000) &&
+        data.selectionType in ['single', 'multi'] &&
+        data.categories is string && data.categories.size() <= 140 &&
+        data.available is bool &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidRecipeMapping(data) {
+      return data.keys().hasAll(['menuSku', 'ingredientSku', 'qtyPerServing']) &&
+        data.keys().hasOnly(['menuSku', 'ingredientSku', 'qtyPerServing', 'updatedAt']) &&
+        isValidSku(data.menuSku) &&
+        isValidSku(data.ingredientSku) &&
+        isNonNegNumber(data.qtyPerServing, 1000) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidExpenseEntry(data) {
+      return data.keys().hasAll(['date', 'category', 'vendor', 'amount', 'taxAmount', 'paymentMethod']) &&
+        data.keys().hasOnly(['date', 'bsDate', 'category', 'vendor', 'vendorPan', 'billNo', 'description', 'amount', 'taxAmount', 'exemptAmount', 'paymentMethod', 'reference', 'branchId', 'createdAt']) &&
+        data.date is string && data.date.size() >= 8 && data.date.size() <= 20 &&
+        isOptionalString(data, 'bsDate', 20) &&
+        data.category in ['Produce', 'Dairy', 'Beverage', 'Bakery', 'Payroll', 'Rent', 'Utilities', 'Packaging', 'Maintenance', 'Marketing', 'Other'] &&
+        data.vendor is string && data.vendor.size() >= 1 && data.vendor.size() <= 80 &&
+        isOptionalString(data, 'vendorPan', 20) &&
+        isOptionalString(data, 'billNo', 40) &&
+        isOptionalString(data, 'description', 160) &&
+        isNonNegNumber(data.amount, 10000000) &&
+        isNonNegNumber(data.taxAmount, 2000000) &&
+        (!('exemptAmount' in data) || isNonNegNumber(data.exemptAmount, 10000000)) &&
+        data.paymentMethod in ['cash', 'card', 'bank', 'fonepay', 'esewa', 'khalti'] &&
+        isOptionalString(data, 'reference', 40) &&
+        isOptionalString(data, 'branchId', 64) &&
+        (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidShiftCloseRecord(data) {
+      return data.keys().hasAll(['date', 'openingFloat', 'cashSales', 'cardSales', 'onlineSales', 'cashExpenses', 'expectedCash', 'countedCash', 'variance', 'closedAt']) &&
+        data.keys().hasOnly(['date', 'bsDate', 'fiscalYear', 'openedBy', 'openingFloat', 'cashSales', 'cardSales', 'fonepaySales', 'esewaSales', 'khaltiSales', 'bankSales', 'khataIssued', 'khataCollected', 'onlineSales', 'cashExpenses', 'expectedCash', 'countedCash', 'variance', 'notes', 'closedAt']) &&
+        data.date is string && data.date.size() >= 8 && data.date.size() <= 20 &&
+        isOptionalString(data, 'bsDate', 20) &&
+        isOptionalString(data, 'fiscalYear', 16) &&
+        isOptionalString(data, 'openedBy', 80) &&
+        isNonNegNumber(data.openingFloat, 10000000) &&
+        isNonNegNumber(data.cashSales, 50000000) &&
+        isNonNegNumber(data.cardSales, 50000000) &&
+        (!('fonepaySales' in data) || isNonNegNumber(data.fonepaySales, 50000000)) &&
+        (!('esewaSales' in data) || isNonNegNumber(data.esewaSales, 50000000)) &&
+        (!('khaltiSales' in data) || isNonNegNumber(data.khaltiSales, 50000000)) &&
+        (!('bankSales' in data) || isNonNegNumber(data.bankSales, 50000000)) &&
+        (!('khataIssued' in data) || isNonNegNumber(data.khataIssued, 50000000)) &&
+        (!('khataCollected' in data) || isNonNegNumber(data.khataCollected, 50000000)) &&
+        isNonNegNumber(data.onlineSales, 50000000) &&
+        isNonNegNumber(data.cashExpenses, 50000000) &&
+        isSignedNumber(data.expectedCash, -50000000, 50000000) &&
+        isNonNegNumber(data.countedCash, 50000000) &&
+        isSignedNumber(data.variance, -50000000, 50000000) &&
+        isOptionalString(data, 'notes', 200) &&
+        data.closedAt is timestamp;
+    }
+
+    function isValidCouponCode(data) {
+      return data.keys().hasAll(['code', 'discountType', 'value', 'minSubtotal', 'active']) &&
+        data.keys().hasOnly(['code', 'discountType', 'value', 'minSubtotal', 'active', 'description', 'updatedAt']) &&
+        isValidSku(data.code) &&
+        data.discountType in ['percent', 'fixed'] &&
+        isNonNegNumber(data.value, 100000) &&
+        isNonNegNumber(data.minSubtotal, 1000000) &&
+        data.active is bool &&
+        isOptionalString(data, 'description', 120) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidReservation(data) {
+      return data.keys().hasAll(['guestName', 'partySize', 'date', 'time', 'zone', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['guestName', 'guestPhone', 'partySize', 'date', 'time', 'zone', 'notes', 'status', 'createdAt']) &&
+        data.guestName is string && data.guestName.size() >= 1 && data.guestName.size() <= 80 &&
+        isOptionalString(data, 'guestPhone', 32) &&
+        isNonNegNumber(data.partySize, 30) &&
+        data.date is string && data.date.size() >= 8 && data.date.size() <= 20 &&
+        data.time is string && data.time.size() >= 3 && data.time.size() <= 20 &&
+        data.zone in ['Main Floor', 'Window', 'Patio', 'Counter', 'Any'] &&
+        isOptionalString(data, 'notes', 200) &&
+        data.status in ['pending', 'confirmed', 'seated', 'cancelled'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['restaurantName', 'currencySymbol', 'taxLabel', 'taxRate']) &&
+        data.keys().hasOnly([
+          'restaurantName', 'currencySymbol', 'taxLabel', 'taxRate', 'address', 'hours',
+          'phone', 'email', 'taxId', 'receiptFooter', 'loyaltyPointsPerUnit', 'invoicePrefix', 'poPrefix',
+          'countryPreset', 'currencyFormat', 'taxRegMode', 'taxInclusive', 'allowAbbreviatedInvoice',
+          'serviceChargeEnabled', 'serviceChargeRate', 'showBsDates', 'fiscalYear', 'voiceLang',
+          'fonepayQrData', 'fonepayLabel', 'esewaId', 'khaltiId', 'bankAccountInfo',
+          'foodmanduCommissionPct', 'pathaoCommissionPct',
+          'uiLang', 'managerPin', 'pinRequireDiscount', 'pinRequireVoid', 'loyaltyPointValue', 'loyaltyEnabled',
+          'wifiSsid', 'wifiPassword', 'wifiEncryption', 'feedbackUrl',
+          'propertyMode', 'checkInTime', 'checkOutTime', 'hotelBusinessDate', 'updatedAt'
+        ]) &&
+        data.restaurantName is string && data.restaurantName.size() >= 1 && data.restaurantName.size() <= 80 &&
+        data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 8 &&
+        data.taxLabel is string && data.taxLabel.size() >= 1 && data.taxLabel.size() <= 16 &&
+        isNonNegNumber(data.taxRate, 0.5) &&
+        isOptionalString(data, 'address', 120) &&
+        isOptionalString(data, 'hours', 80) &&
+        isOptionalString(data, 'phone', 32) &&
+        isOptionalString(data, 'email', 120) &&
+        isOptionalString(data, 'taxId', 40) &&
+        isOptionalString(data, 'receiptFooter', 240) &&
+        (!('loyaltyPointsPerUnit' in data) || isNonNegNumber(data.loyaltyPointsPerUnit, 100)) &&
+        isOptionalString(data, 'invoicePrefix', 16) &&
+        isOptionalString(data, 'poPrefix', 16) &&
+        (!('countryPreset' in data) || data.countryPreset in ['NP', 'CUSTOM']) &&
+        (!('currencyFormat' in data) || data.currencyFormat in ['western', 'nepali']) &&
+        (!('taxRegMode' in data) || data.taxRegMode in ['pan', 'vat']) &&
+        (!('taxInclusive' in data) || data.taxInclusive is bool) &&
+        (!('allowAbbreviatedInvoice' in data) || data.allowAbbreviatedInvoice is bool) &&
+        (!('serviceChargeEnabled' in data) || data.serviceChargeEnabled is bool) &&
+        (!('serviceChargeRate' in data) || isNonNegNumber(data.serviceChargeRate, 0.25)) &&
+        (!('showBsDates' in data) || data.showBsDates is bool) &&
+        isOptionalString(data, 'fiscalYear', 16) &&
+        (!('voiceLang' in data) || data.voiceLang in ['en-US', 'ne-NP']) &&
+        isOptionalString(data, 'fonepayQrData', 300) &&
+        isOptionalString(data, 'fonepayLabel', 80) &&
+        isOptionalString(data, 'esewaId', 40) &&
+        isOptionalString(data, 'khaltiId', 40) &&
+        isOptionalString(data, 'bankAccountInfo', 140) &&
+        (!('foodmanduCommissionPct' in data) || isNonNegNumber(data.foodmanduCommissionPct, 50)) &&
+        (!('pathaoCommissionPct' in data) || isNonNegNumber(data.pathaoCommissionPct, 50)) &&
+        (!('uiLang' in data) || data.uiLang in ['en', 'ne']) &&
+        isOptionalString(data, 'managerPin', 12) &&
+        (!('pinRequireDiscount' in data) || data.pinRequireDiscount is bool) &&
+        (!('pinRequireVoid' in data) || data.pinRequireVoid is bool) &&
+        (!('loyaltyPointValue' in data) || isNonNegNumber(data.loyaltyPointValue, 1000)) &&
+        (!('loyaltyEnabled' in data) || data.loyaltyEnabled is bool) &&
+        isOptionalString(data, 'wifiSsid', 64) &&
+        isOptionalString(data, 'wifiPassword', 64) &&
+        (!('wifiEncryption' in data) || data.wifiEncryption in ['WPA', 'WEP', 'nopass']) &&
+        isOptionalString(data, 'feedbackUrl', 240) &&
+        (!('propertyMode' in data) || data.propertyMode in ['restaurant', 'hotel', 'both']) &&
+        isOptionalString(data, 'checkInTime', 12) &&
+        isOptionalString(data, 'checkOutTime', 12) &&
+        isOptionalString(data, 'hotelBusinessDate', 20) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidFrontpageConfig(data) {
+      return data.keys().hasAll(['bannerEnabled', 'heroTitle', 'menuTitle', 'storyEnabled']) &&
+        data.keys().hasOnly([
+          'bannerEnabled', 'bannerText', 'heroEyebrow', 'heroTitle', 'heroSubtitle',
+          'heroPrimaryCta', 'heroSecondaryCta', 'heroImageUrl', 'promoHighlight',
+          'menuTitle', 'menuSubtitle', 'showStockBadge', 'showReserveButton', 'showCustomizeButton',
+          'storyEnabled', 'storyTitle', 'storyBody', 'contactPhone', 'contactEmail',
+          'instagramHandle', 'footerNote', 'updatedAt'
+        ]) &&
+        data.bannerEnabled is bool &&
+        isOptionalString(data, 'bannerText', 160) &&
+        isOptionalString(data, 'heroEyebrow', 100) &&
+        data.heroTitle is string && data.heroTitle.size() >= 1 && data.heroTitle.size() <= 120 &&
+        isOptionalString(data, 'heroSubtitle', 280) &&
+        isOptionalString(data, 'heroPrimaryCta', 40) &&
+        isOptionalString(data, 'heroSecondaryCta', 40) &&
+        isOptionalString(data, 'heroImageUrl', 300) &&
+        isOptionalString(data, 'promoHighlight', 80) &&
+        data.menuTitle is string && data.menuTitle.size() >= 1 && data.menuTitle.size() <= 80 &&
+        isOptionalString(data, 'menuSubtitle', 200) &&
+        (!('showStockBadge' in data) || data.showStockBadge is bool) &&
+        (!('showReserveButton' in data) || data.showReserveButton is bool) &&
+        (!('showCustomizeButton' in data) || data.showCustomizeButton is bool) &&
+        data.storyEnabled is bool &&
+        isOptionalString(data, 'storyTitle', 100) &&
+        isOptionalString(data, 'storyBody', 600) &&
+        isOptionalString(data, 'contactPhone', 32) &&
+        isOptionalString(data, 'contactEmail', 120) &&
+        isOptionalString(data, 'instagramHandle', 60) &&
+        isOptionalString(data, 'footerNote', 160) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidSupplier(data) {
+      return data.keys().hasAll(['code', 'name', 'category', 'paymentTerms', 'active']) &&
+        data.keys().hasOnly(['code', 'name', 'contactPerson', 'phone', 'email', 'address', 'category', 'taxId', 'vatRegistered', 'paymentTerms', 'openingBalance', 'active', 'notes', 'updatedAt']) &&
+        data.code is string && data.code.size() >= 2 && data.code.size() <= 24 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        isOptionalString(data, 'contactPerson', 80) &&
+        isOptionalString(data, 'phone', 32) &&
+        isOptionalString(data, 'email', 120) &&
+        isOptionalString(data, 'address', 180) &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+        isOptionalString(data, 'taxId', 40) &&
+        (!('vatRegistered' in data) || data.vatRegistered is bool) &&
+        data.paymentTerms in ['COD', 'Net 7', 'Net 15', 'Net 30'] &&
+        (!('openingBalance' in data) || isNonNegNumber(data.openingBalance, 50000000)) &&
+        data.active is bool &&
+        isOptionalString(data, 'notes', 240) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidPurchaseOrder(data) {
+      return data.keys().hasAll(['poNumber', 'supplierId', 'supplierName', 'orderDate', 'items', 'subtotal', 'taxAmount', 'total', 'amountPaid', 'paymentStatus', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['poNumber', 'supplierId', 'supplierName', 'supplierPan', 'vendorBillNo', 'orderDate', 'bsDate', 'expectedDate', 'items', 'subtotal', 'exemptAmount', 'taxAmount', 'total', 'amountPaid', 'paymentMethod', 'paymentStatus', 'status', 'notes', 'branchId', 'receivedAt', 'createdAt', 'updatedAt']) &&
+        data.poNumber is string && data.poNumber.size() >= 2 && data.poNumber.size() <= 32 &&
+        data.supplierId is string && data.supplierId.size() <= 64 &&
+        data.supplierName is string && data.supplierName.size() >= 1 && data.supplierName.size() <= 80 &&
+        isOptionalString(data, 'supplierPan', 20) &&
+        isOptionalString(data, 'vendorBillNo', 40) &&
+        data.orderDate is string && data.orderDate.size() >= 8 && data.orderDate.size() <= 20 &&
+        isOptionalString(data, 'bsDate', 20) &&
+        isOptionalString(data, 'expectedDate', 20) &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+        isNonNegNumber(data.subtotal, 50000000) &&
+        (!('exemptAmount' in data) || isNonNegNumber(data.exemptAmount, 50000000)) &&
+        isNonNegNumber(data.taxAmount, 10000000) &&
+        isNonNegNumber(data.total, 60000000) &&
+        isNonNegNumber(data.amountPaid, 60000000) &&
+        (!('paymentMethod' in data) || data.paymentMethod in ['unpaid', 'cash', 'card', 'bank']) &&
+        data.paymentStatus in ['unpaid', 'partial', 'paid'] &&
+        data.status in ['draft', 'ordered', 'received', 'cancelled'] &&
+        isOptionalString(data, 'notes', 240) &&
+        isOptionalString(data, 'branchId', 64) &&
+        (!('receivedAt' in data) || data.receivedAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCustomerRecord(data) {
+      return data.keys().hasAll(['name', 'segment', 'loyaltyPoints', 'totalOrders', 'totalSpent']) &&
+        data.keys().hasOnly(['name', 'phone', 'email', 'address', 'panNumber', 'segment', 'loyaltyPoints', 'lifetimeLoyaltyPoints', 'loyaltyTier', 'khataBalance', 'creditLimit', 'totalOrders', 'totalSpent', 'lastOrderDate', 'notes', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        isOptionalString(data, 'phone', 32) &&
+        isOptionalString(data, 'email', 120) &&
+        isOptionalString(data, 'address', 180) &&
+        isOptionalString(data, 'panNumber', 20) &&
+        data.segment in ['Regular', 'VIP', 'Corporate', 'Wholesale'] &&
+        isNonNegNumber(data.loyaltyPoints, 10000000) &&
+        (!('lifetimeLoyaltyPoints' in data) || isNonNegNumber(data.lifetimeLoyaltyPoints, 100000000)) &&
+        (!('loyaltyTier' in data) || data.loyaltyTier in ['bronze', 'silver', 'gold', 'platinum']) &&
+        (!('khataBalance' in data) || isSignedNumber(data.khataBalance, -1000000, 50000000)) &&
+        (!('creditLimit' in data) || isNonNegNumber(data.creditLimit, 50000000)) &&
+        isNonNegNumber(data.totalOrders, 1000000) &&
+        isNonNegNumber(data.totalSpent, 100000000) &&
+        isOptionalString(data, 'lastOrderDate', 30) &&
+        isOptionalString(data, 'notes', 240) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidCreditNote(data) {
+      return data.keys().hasAll(['creditNoteNo', 'fiscalYear', 'originalOrderId', 'originalInvoiceNo', 'bsDate', 'adDate', 'customerName', 'reason', 'taxableAmount', 'exemptAmount', 'vatAmount', 'total', 'issuedBy', 'printCount', 'cbmsStatus', 'createdAt']) &&
+        data.keys().hasOnly(['creditNoteNo', 'fiscalYear', 'originalOrderId', 'originalInvoiceNo', 'originalBsDate', 'bsDate', 'adDate', 'customerName', 'customerPan', 'reason', 'taxableAmount', 'exemptAmount', 'vatAmount', 'total', 'issuedBy', 'printCount', 'cbmsStatus', 'createdAt']) &&
+        data.creditNoteNo is string && data.creditNoteNo.size() >= 3 && data.creditNoteNo.size() <= 40 &&
+        data.fiscalYear is string && data.fiscalYear.size() >= 4 && data.fiscalYear.size() <= 16 &&
+        data.originalOrderId is string && data.originalOrderId.size() >= 1 && data.originalOrderId.size() <= 128 &&
+        data.originalInvoiceNo is string && data.originalInvoiceNo.size() >= 1 && data.originalInvoiceNo.size() <= 40 &&
+        isOptionalString(data, 'originalBsDate', 20) &&
+        data.bsDate is string && data.bsDate.size() >= 8 && data.bsDate.size() <= 20 &&
+        data.adDate is string && data.adDate.size() >= 8 && data.adDate.size() <= 20 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        isOptionalString(data, 'customerPan', 20) &&
+        data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 240 &&
+        isNonNegNumber(data.taxableAmount, 50000000) &&
+        isNonNegNumber(data.exemptAmount, 50000000) &&
+        isNonNegNumber(data.vatAmount, 10000000) &&
+        isNonNegNumber(data.total, 60000000) &&
+        data.issuedBy is string && data.issuedBy.size() >= 1 && data.issuedBy.size() <= 120 &&
+        isNonNegNumber(data.printCount, 999) &&
+        data.cbmsStatus in ['local_ready', 'pending_offline', 'synced'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidKhataEntry(data) {
+      return data.keys().hasAll(['customerId', 'customerName', 'type', 'amount', 'method', 'bsDate', 'adDate', 'recordedBy', 'createdAt']) &&
+        data.keys().hasOnly(['customerId', 'customerName', 'type', 'amount', 'method', 'reference', 'bsDate', 'adDate', 'orderId', 'notes', 'recordedBy', 'createdAt']) &&
+        data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.type in ['charge', 'payment'] &&
+        isNonNegNumber(data.amount, 50000000) &&
+        data.method in ['khata', 'cash', 'fonepay', 'esewa', 'khalti', 'card', 'bank'] &&
+        isOptionalString(data, 'reference', 60) &&
+        data.bsDate is string && data.bsDate.size() >= 8 && data.bsDate.size() <= 20 &&
+        data.adDate is string && data.adDate.size() >= 8 && data.adDate.size() <= 20 &&
+        isOptionalString(data, 'orderId', 128) &&
+        isOptionalString(data, 'notes', 200) &&
+        data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFiscalCounter(data) {
+      return data.keys().hasOnly(['invoiceSeq', 'abbreviatedSeq', 'creditNoteSeq', 'kotSeq', 'botSeq', 'updatedAt']) &&
+        (!('invoiceSeq' in data) || isNonNegNumber(data.invoiceSeq, 9999999)) &&
+        (!('abbreviatedSeq' in data) || isNonNegNumber(data.abbreviatedSeq, 9999999)) &&
+        (!('creditNoteSeq' in data) || isNonNegNumber(data.creditNoteSeq, 9999999)) &&
+        (!('kotSeq' in data) || isNonNegNumber(data.kotSeq, 9999999)) &&
+        (!('botSeq' in data) || isNonNegNumber(data.botSeq, 9999999)) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidDiningTable(data) {
+      return data.keys().hasAll(['number', 'label', 'zone', 'seats', 'status']) &&
+        data.keys().hasOnly(['number', 'label', 'zone', 'seats', 'status', 'activeOrderId', 'floorX', 'floorY', 'mergedWith', 'updatedAt']) &&
+        isNonNegNumber(data.number, 200) &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 40 &&
+        data.zone in ['Main Floor', 'Window', 'Patio', 'Counter'] &&
+        isNonNegNumber(data.seats, 30) &&
+        data.status in ['available', 'occupied', 'billing', 'reserved'] &&
+        isOptionalString(data, 'activeOrderId', 64) &&
+        (!('floorX' in data) || isNonNegNumber(data.floorX, 2000)) &&
+        (!('floorY' in data) || isNonNegNumber(data.floorY, 2000)) &&
+        (!('mergedWith' in data) || isNonNegNumber(data.mergedWith, 200)) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidOrderRecord(data) {
+      return data.keys().hasAll(['orderNumber', 'source', 'fulfillment', 'items', 'subtotal', 'discount', 'tax', 'total', 'status', 'paymentMethod', 'paymentStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'orderNumber', 'source', 'fulfillment', 'deliveryChannel', 'tableNumber',
+          'customerId', 'customerName', 'customerPhone', 'customerPan', 'deliveryAddress',
+          'items', 'notes', 'couponCode', 'subtotal', 'discount', 'serviceCharge',
+          'taxableAmount', 'exemptAmount', 'tax', 'tip', 'total',
+          'cashPaid', 'cardPaid', 'digitalPaid', 'walletRef',
+          'commissionRatePct', 'commissionAmount', 'commissionVat',
+          'invoiceType', 'fiscalYear', 'fiscalInvoiceNo', 'bsDate',
+          'kotNumber', 'botNumber', 'locked', 'printCount', 'reprintAuditLog', 'cbmsStatus',
+          'status', 'paymentMethod', 'paymentStatus', 'branchId',
+          'loyaltyPointsRedeemed', 'loyaltyPointsEarned', 'loyaltyDiscount', 'loyaltyTier', 'loyaltyRewardTierId',
+          'roomNumber', 'hotelReservationId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isNonNegNumber(data.orderNumber, 9999999) &&
+        data.source in ['storefront', 'table_qr', 'room_qr', 'pos'] &&
+        data.fulfillment in ['dine_in', 'pickup', 'delivery'] &&
+        (!('deliveryChannel' in data) || data.deliveryChannel in ['direct', 'foodmandu', 'pathao']) &&
+        (!('tableNumber' in data) || isNonNegNumber(data.tableNumber, 200)) &&
+        isOptionalString(data, 'roomNumber', 20) &&
+        isOptionalString(data, 'hotelReservationId', 128) &&
+        isOptionalString(data, 'customerId', 128) &&
+        isOptionalString(data, 'customerName', 80) &&
+        isOptionalString(data, 'customerPhone', 32) &&
+        isOptionalString(data, 'customerPan', 20) &&
+        isOptionalString(data, 'deliveryAddress', 180) &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 30 &&
+        data.items[0] is map &&
+        isOptionalString(data, 'notes', 240) &&
+        isOptionalString(data, 'couponCode', 24) &&
+        isNonNegNumber(data.subtotal, 10000000) &&
+        isNonNegNumber(data.discount, 10000000) &&
+        (!('serviceCharge' in data) || isNonNegNumber(data.serviceCharge, 5000000)) &&
+        (!('taxableAmount' in data) || isNonNegNumber(data.taxableAmount, 10000000)) &&
+        (!('exemptAmount' in data) || isNonNegNumber(data.exemptAmount, 10000000)) &&
+        isNonNegNumber(data.tax, 5000000) &&
+        (!('tip' in data) || isNonNegNumber(data.tip, 5000000)) &&
+        isNonNegNumber(data.total, 20000000) &&
+        (!('cashPaid' in data) || isNonNegNumber(data.cashPaid, 20000000)) &&
+        (!('cardPaid' in data) || isNonNegNumber(data.cardPaid, 20000000)) &&
+        (!('digitalPaid' in data) || isNonNegNumber(data.digitalPaid, 20000000)) &&
+        isOptionalString(data, 'walletRef', 80) &&
+        (!('commissionRatePct' in data) || isNonNegNumber(data.commissionRatePct, 50)) &&
+        (!('commissionAmount' in data) || isNonNegNumber(data.commissionAmount, 10000000)) &&
+        (!('commissionVat' in data) || isNonNegNumber(data.commissionVat, 5000000)) &&
+        (!('invoiceType' in data) || data.invoiceType in ['tax_invoice', 'abbreviated_tax_invoice', 'pan_bill']) &&
+        isOptionalString(data, 'fiscalYear', 16) &&
+        isOptionalString(data, 'fiscalInvoiceNo', 40) &&
+        isOptionalString(data, 'bsDate', 20) &&
+        (!('kotNumber' in data) || isNonNegNumber(data.kotNumber, 9999999)) &&
+        (!('botNumber' in data) || isNonNegNumber(data.botNumber, 9999999)) &&
+        (!('locked' in data) || data.locked is bool) &&
+        (!('printCount' in data) || isNonNegNumber(data.printCount, 999)) &&
+        (!('reprintAuditLog' in data) || (data.reprintAuditLog is list && data.reprintAuditLog.size() <= 100)) &&
+        (!('cbmsStatus' in data) || data.cbmsStatus in ['local_ready', 'pending_offline', 'synced']) &&
+        data.status in ['new', 'preparing', 'ready', 'served', 'cancelled'] &&
+        data.paymentMethod in ['unpaid', 'cash', 'card', 'fonepay', 'esewa', 'khalti', 'bank', 'khata', 'room_folio', 'split', 'online'] &&
+        data.paymentStatus in ['unpaid', 'paid'] &&
+        isOptionalString(data, 'branchId', 64) &&
+        (!('loyaltyPointsRedeemed' in data) || isNonNegNumber(data.loyaltyPointsRedeemed, 10000000)) &&
+        (!('loyaltyPointsEarned' in data) || isNonNegNumber(data.loyaltyPointsEarned, 10000000)) &&
+        (!('loyaltyDiscount' in data) || isNonNegNumber(data.loyaltyDiscount, 10000000)) &&
+        (!('loyaltyTier' in data) || data.loyaltyTier in ['bronze', 'silver', 'gold', 'platinum']) &&
+        isOptionalString(data, 'loyaltyRewardTierId', 32) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrderStatusPublic(data) {
+      return data.keys().hasAll(['orderNumber', 'source', 'fulfillment', 'itemCount', 'total', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['orderNumber', 'source', 'fulfillment', 'tableNumber', 'itemCount', 'total', 'status', 'createdAt', 'updatedAt']) &&
+        isNonNegNumber(data.orderNumber, 9999999) &&
+        data.source in ['storefront', 'table_qr', 'room_qr', 'pos'] &&
+        data.fulfillment in ['dine_in', 'pickup', 'delivery'] &&
+        (!('tableNumber' in data) || isNonNegNumber(data.tableNumber, 200)) &&
+        isNonNegNumber(data.itemCount, 500) &&
+        isNonNegNumber(data.total, 2000000) &&
+        data.status in ['new', 'preparing', 'ready', 'served', 'cancelled'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryItem(data) {
+      return data.keys().hasAll(['sku', 'ingredient', 'category', 'unit', 'onHand', 'reorderLevel', 'unitCost', 'supplier']) &&
+        data.keys().hasOnly(['sku', 'ingredient', 'category', 'unit', 'onHand', 'reorderLevel', 'unitCost', 'supplier', 'updatedAt']) &&
+        isValidSku(data.sku) &&
+        data.ingredient is string && data.ingredient.size() >= 1 && data.ingredient.size() <= 80 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 20 &&
+        isNonNegNumber(data.onHand, 1000000) &&
+        isNonNegNumber(data.reorderLevel, 1000000) &&
+        isNonNegNumber(data.unitCost, 100000) &&
+        data.supplier is string && data.supplier.size() >= 1 && data.supplier.size() <= 80 &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidStaffAlert(data) {
+      return data.keys().hasAll(['type', 'message', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['type', 'tableNumber', 'roomNumber', 'orderNumber', 'message', 'read', 'acknowledgedBy', 'createdAt']) &&
+        data.type in ['new_order', 'order_ready', 'waiter_call', 'bill_request', 'housekeeping_request', 'room_service', 'low_stock', 'reservation'] &&
+        (!('tableNumber' in data) || isNonNegNumber(data.tableNumber, 200)) &&
+        isOptionalString(data, 'roomNumber', 20) &&
+        (!('orderNumber' in data) || isNonNegNumber(data.orderNumber, 9999999)) &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 240 &&
+        data.read is bool &&
+        isOptionalString(data, 'acknowledgedBy', 80) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStaffMember(data) {
+      return data.keys().hasAll(['email', 'role', 'active']) &&
+        data.keys().hasOnly(['username', 'email', 'displayName', 'role', 'active', 'createdAt']) &&
+        isOptionalString(data, 'username', 40) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        isOptionalString(data, 'displayName', 80) &&
+        data.role in ['admin', 'manager', 'front_desk', 'housekeeping', 'kitchen', 'server'] &&
+        data.active is bool &&
+        (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidMetaFlag(data) {
+      return data.keys().hasAll(['initialized']) &&
+        data.keys().hasOnly(['initialized', 'workbookName', 'updatedAt']) &&
+        data.initialized is bool &&
+        isOptionalString(data, 'workbookName', 80) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // ---------- Connection Probe ----------
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // ---------- RBAC Collections ----------
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(userId) && isBootstrappedAdmin();
+    }
+
+    match /staff/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isAdmin() && isValidStaffMember(incoming());
+      allow update: if isValidId(userId) && isValidStaffMember(incoming()) && isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['username', 'email', 'displayName', 'role', 'active']);
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /staffInvites/{emailKey} {
+      allow get: if isValidEmailDocId(emailKey) && isVerified() && (request.auth.token.email.lower() == emailKey || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidEmailDocId(emailKey) && isAdmin() && isValidStaffMember(incoming());
+      allow update: if isValidEmailDocId(emailKey) && isAdmin() && isValidStaffMember(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role', 'active']);
+      allow delete: if isValidEmailDocId(emailKey) && isAdmin();
+    }
+
+    // ---------- Publicly Readable Catalog, Modifiers, Coupons & Settings ----------
+    match /menu/{menuId} {
+      allow get: if isValidId(menuId);
+      allow list: if true;
+      allow create: if isValidId(menuId) && isValidMenuItem(incoming()) && isStaffOrAdmin();
+      allow update: if isValidId(menuId) && isValidMenuItem(incoming()) && isStaffOrAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['sku', 'name', 'nameNp', 'category', 'station', 'price', 'cost', 'stockQty', 'available', 'isCombo', 'comboItems', 'description', 'imageUrl', 'prepMinutes', 'updatedAt']);
+      allow delete: if isValidId(menuId) && isStaffOrAdmin();
+    }
+
+    match /modifiers/{modId} {
+      allow get: if isValidId(modId);
+      allow list: if true;
+      allow create: if isValidId(modId) && isValidModifierOption(incoming()) && isStaffOrAdmin();
+      allow update: if isValidId(modId) && isValidModifierOption(incoming()) && isStaffOrAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['code', 'group', 'name', 'priceDelta', 'costDelta', 'selectionType', 'categories', 'available', 'updatedAt']);
+      allow delete: if isValidId(modId) && isStaffOrAdmin();
+    }
+
+    match /coupons/{couponId} {
+      allow get: if isValidId(couponId);
+      allow list: if true;
+      allow create: if isValidId(couponId) && isValidCouponCode(incoming()) && isStaffOrAdmin();
+      allow update: if isValidId(couponId) && isValidCouponCode(incoming()) && isStaffOrAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['code', 'discountType', 'value', 'minSubtotal', 'active', 'description', 'updatedAt']);
+      allow delete: if isValidId(couponId) && isStaffOrAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if false;
+      allow create, update: if isStaffOrAdmin() && (
+        (settingId == 'bistro' && isValidSettings(incoming())) ||
+        (settingId == 'frontpage' && isValidFrontpageConfig(incoming()))
+      );
+      allow delete: if false;
+    }
+
+    match /tables/{tableId} {
+      allow get: if isValidId(tableId);
+      allow list: if true;
+      allow create: if isValidId(tableId) && isValidDiningTable(incoming()) && isStaffOrAdmin();
+      allow update: if isValidId(tableId) && isValidDiningTable(incoming()) && isStaffOrAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['number', 'label', 'zone', 'seats', 'status', 'activeOrderId', 'floorX', 'floorY', 'mergedWith', 'updatedAt']);
+      allow delete: if isValidId(tableId) && isStaffOrAdmin();
+    }
+
+    // ---------- Reservations (Public create, Staff read/manage) ----------
+    match /reservations/{resId} {
+      allow get: if isValidId(resId) && isStaffOrAdmin();
+      allow list: if isStaffOrAdmin();
+      allow create: if isValidId(resId) && isValidReservation(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().status == 'pending';
+      allow update: if isValidId(resId) && isValidReservation(incoming()) && isStaffOrAdmin() &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'partySize', 'zone', 'date', 'time']);
+      allow delete: if isValidId(resId) && isStaffOrAdmin();
+    }
+
+    // ---------- Customer Feedback (Public create, Staff read/delete) ----------
+    match /feedback/{fbId} {
+      allow get: if isValidId(fbId) && isStaffOrAdmin();
+      allow list: if isStaffOrAdmin();
+      allow create: if isValidId(fbId) &&
+        incoming().keys().hasAll(['ratingOverall', 'ratingFood', 'ratingService', 'createdAt']) &&
+        incoming().keys().hasOnly(['orderNumber', 'guestName', 'guestPhone', 'ratingOverall', 'ratingFood', 'ratingService', 'comment', 'createdAt']) &&
+        (!('orderNumber' in incoming()) || isNonNegNumber(incoming().orderNumber, 9999999)) &&
+        isOptionalString(incoming(), 'guestName', 80) &&
+        isOptionalString(incoming(), 'guestPhone', 32) &&
+        incoming().ratingOverall is int && incoming().ratingOverall >= 1 && incoming().ratingOverall <= 5 &&
+        incoming().ratingFood is int && incoming().ratingFood >= 1 && incoming().ratingFood <= 5 &&
+        incoming().ratingService is int && incoming().ratingService >= 1 && incoming().ratingService <= 5 &&
+        isOptionalString(incoming(), 'comment', 400) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(fbId) && isStaffOrAdmin();
+    }
+
+    // ---------- Staff-Only Accounting & Recipes ----------
+    match /recipes/{recipeId} {
+      allow get: if isValidId(recipeId) && isStaffOrAdmin();
+      allow list: if isStaffOrAdmin();
+      allow create: if isValidId(recipeId) && isValidRecipeMapping(incoming()) && isStaffOrAdmin();
+      allow update: if isValidId(recipeId) && isValidRecipeMapping(incoming()) && isStaffOrAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['menuSku', 'ingredientSku', 'qtyPerServing', 'updatedAt']);
+      allow delete: if isValidId(recipeId) && isStaffOrAdmin();
+    }
+
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && isStaffOrAdmin();
+      allow list: if isStaffOrAdmin();
+      allow create: if isValidId(expenseId) && isValidExpenseEntry(incoming()) && isStaffOrAdmin();
+      allow update: if isValidId(expenseId) && isValidExpenseEntry(incoming()) && isStaffOrAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['date', 'category', 'vendor', 'description', 'amount', 'taxAmount', 'paymentMethod', 'reference']);
+      allow delete: if isValidId(expenseId) && isStaffOrAdmin();
+    }
+
+    match /shifts/{shiftId} {
+      allow get: if isValidId(shiftId) && isStaffOrAdmin();
+      allow list: if isStaffOrAdmin();
+      allow create: if isValidId(shiftId) && isValidShiftCloseRecord(incoming()) && isStaffOrAdmin();
+      allow update: if false;
+      allow delete: if isValidId(shiftId) && isAdmin();
+    }
+
+    match /suppliers/{supplierId} {
+      allow get: if isValidId(supplierId) && isStaffOrAdmin();
+      allow list: if isStaffOrAdmin();
+      allow create, update: if isValidId(supplierId) && isValidSupplier(incoming()) && isStaffOrAdmin();
+      allow delete: if isValidId(supplierId) && isAdmin();
+    }
+
+    match /purchases/{purchaseId} {
+      allow get: if isValidId(purchaseId) && isStaffOrAdmin();
+      allow list: if isStaffOrAdmin();
+      allow create, update: if isValidId(purchaseId) && isValidPurchaseOrder(incoming()) && isStaffOrAdmin();
+      allow delete: if isValidId(purchaseId) && isAdmin();
+    }
+
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId) && isStaffOrAdmin();
+      allow list: if isStaffOrAdmin();
+      allow create, update: if isValidId(customerId) && isValidCustomerRecord(incoming()) && isStaffOrAdmin();
+      allow delete: if isValidId(customerId) && isAdmin();
+    }
+
+    // ---------- Public PII-Minimized Loyalty Lookup Cards (exact phone key only) ----------
+    match /loyaltyCards/{phoneKey} {
+      allow get: if phoneKey.matches('^[0-9]{7,15}$');
+      allow list: if isStaffOrAdmin();
+      allow create, update: if phoneKey.matches('^[0-9]{7,15}$') && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['phoneKey', 'firstName', 'points', 'lifetimePoints', 'totalOrders', 'tierId', 'updatedAt']) &&
+        incoming().keys().hasOnly(['phoneKey', 'firstName', 'points', 'lifetimePoints', 'totalOrders', 'tierId', 'updatedAt']) &&
+        incoming().phoneKey == phoneKey &&
+        incoming().firstName is string && incoming().firstName.size() >= 1 && incoming().firstName.size() <= 32 &&
+        isNonNegNumber(incoming().points, 10000000) &&
+        isNonNegNumber(incoming().lifetimePoints, 100000000) &&
+        isNonNegNumber(incoming().totalOrders, 1000000) &&
+        incoming().tierId in ['bronze', 'silver', 'gold', 'platinum'] &&
+        incoming().updatedAt is timestamp;
+      allow delete: if phoneKey.matches('^[0-9]{7,15}$') && isAdmin();
+    }
+
+    // ---------- IRD Credit Notes (Immutable — no delete, reprint count only) ----------
+    match /creditNotes/{noteId} {
+      allow get: if isValidId(noteId) && isStaffOrAdmin();
+      allow list: if isStaffOrAdmin();
+      allow create: if isValidId(noteId) && isValidCreditNote(incoming()) && isStaffOrAdmin() &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(noteId) && isValidCreditNote(incoming()) && isStaffOrAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['printCount', 'cbmsStatus']);
+      allow delete: if false;
+    }
+
+    // ---------- Customer Khata (Credit/Due Ledger — append-only) ----------
+    match /khataLedger/{entryId} {
+      allow get: if isValidId(entryId) && isStaffOrAdmin();
+      allow list: if isStaffOrAdmin();
+      allow create: if isValidId(entryId) && isValidKhataEntry(incoming()) && isStaffOrAdmin() &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ---------- Fiscal Year Sequential Counters ----------
+    match /counters/{counterId} {
+      allow get: if isValidId(counterId) && isStaffOrAdmin();
+      allow list: if isStaffOrAdmin();
+      allow create, update: if isValidId(counterId) && isValidFiscalCounter(incoming()) && isStaffOrAdmin();
+      allow delete: if false;
+    }
+
+    // ---------- Orders (PII Isolated to Staff/Admin; Locked Invoices Immutable) ----------
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isStaffOrAdmin();
+      allow list: if isStaffOrAdmin();
+      allow create: if isValidId(orderId) && isValidOrderRecord(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          (incoming().source in ['storefront', 'table_qr', 'room_qr'] &&
+            incoming().status == 'new' &&
+            incoming().paymentStatus == 'unpaid' &&
+            incoming().paymentMethod == 'unpaid') ||
+          isStaffOrAdmin()
+        );
+      allow update: if isValidId(orderId) && isValidOrderRecord(incoming()) && isStaffOrAdmin() &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().orderNumber == existing().orderNumber &&
+        incoming().source == existing().source &&
+        incoming().updatedAt == request.time && (
+          (existing().get('locked', false) == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'tableNumber', 'paymentMethod', 'paymentStatus', 'cashPaid', 'cardPaid', 'digitalPaid',
+              'walletRef', 'printCount', 'reprintAuditLog', 'cbmsStatus', 'loyaltyPointsEarned', 'loyaltyTier', 'updatedAt'
+            ])) ||
+          (existing().get('locked', false) == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'paymentMethod', 'paymentStatus', 'discount', 'serviceCharge',
+              'taxableAmount', 'exemptAmount', 'tax', 'tip', 'total', 'subtotal',
+              'cashPaid', 'cardPaid', 'digitalPaid', 'walletRef', 'items', 'notes', 'couponCode',
+              'tableNumber', 'fulfillment', 'deliveryChannel', 'customerId', 'customerName',
+              'customerPhone', 'customerPan', 'deliveryAddress', 'commissionRatePct',
+              'commissionAmount', 'commissionVat', 'invoiceType', 'fiscalYear', 'fiscalInvoiceNo',
+              'bsDate', 'kotNumber', 'botNumber', 'locked', 'printCount', 'reprintAuditLog',
+              'cbmsStatus', 'loyaltyPointsRedeemed', 'loyaltyPointsEarned', 'loyaltyDiscount',
+              'loyaltyTier', 'loyaltyRewardTierId', 'updatedAt'
+            ]))
+        );
+      // IRD policy: Issued/locked invoices cannot be deleted
+      allow delete: if isValidId(orderId) && isAdmin() && existing().get('locked', false) == false;
+    }
+
+    // ---------- PII-Free Public Order Status ----------
+    match /orderStatus/{orderId} {
+      allow get: if isValidId(orderId);
+      allow list: if isStaffOrAdmin();
+      allow create: if isValidId(orderId) && isValidOrderStatusPublic(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/orders/$(orderId)) && (
+          (incoming().source in ['storefront', 'table_qr', 'room_qr'] && incoming().status == 'new') ||
+          isStaffOrAdmin()
+        );
+      allow update: if isValidId(orderId) && isValidOrderStatusPublic(incoming()) && isStaffOrAdmin() &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().orderNumber == existing().orderNumber &&
+        incoming().source == existing().source &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'itemCount', 'total', 'tableNumber', 'fulfillment', 'updatedAt']);
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    // ---------- Inventory (Staff / Admin Only) ----------
+    match /inventory/{invId} {
+      allow get: if isValidId(invId) && isStaffOrAdmin();
+      allow list: if isStaffOrAdmin();
+      allow create: if isValidId(invId) && isValidInventoryItem(incoming()) && isStaffOrAdmin();
+      allow update: if isValidId(invId) && isValidInventoryItem(incoming()) && isStaffOrAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['sku', 'ingredient', 'category', 'unit', 'onHand', 'reorderLevel', 'unitCost', 'supplier', 'updatedAt']);
+      allow delete: if isValidId(invId) && isStaffOrAdmin();
+    }
+
+    // ---------- Staff Alerts & Voice Notification Events ----------
+    match /staffAlerts/{alertId} {
+      allow get: if isValidId(alertId) && isStaffOrAdmin();
+      allow list: if isStaffOrAdmin();
+      allow create: if isValidId(alertId) && isValidStaffAlert(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().read == false && (
+          incoming().type in ['new_order', 'waiter_call', 'bill_request', 'housekeeping_request', 'room_service', 'reservation'] ||
+          isStaffOrAdmin()
+        );
+      allow update: if isValidId(alertId) && isValidStaffAlert(incoming()) && isStaffOrAdmin() &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().type == existing().type &&
+        incoming().message == existing().message &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read', 'acknowledgedBy']);
+      allow delete: if isValidId(alertId) && isStaffOrAdmin();
+    }
+
+    // ---------- Workbook Initialization Sentinel ----------
+    match /meta/{docId} {
+      allow get: if isValidId(docId) && isStaffOrAdmin();
+      allow list: if isStaffOrAdmin();
+      allow create, update: if isValidId(docId) && isValidMetaFlag(incoming()) && isStaffOrAdmin();
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    // ---------- Wastage & Spoilage Logs ----------
+    match /wastageLogs/{logId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create: if isValidId(logId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['ingredientSku', 'ingredientName', 'qty', 'unit', 'unitCost', 'totalCost', 'reason', 'loggedBy', 'bsDate', 'adDate', 'createdAt']) &&
+        isNonNegNumber(incoming().qty, 100000) &&
+        isNonNegNumber(incoming().totalCost, 50000000);
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    // ---------- Activity Audit Logs (Append-only) ----------
+    match /auditLogs/{logId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create: if isValidId(logId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['action', 'actor', 'details', 'createdAt']);
+      allow update, delete: if false;
+    }
+
+    // ---------- Staff Attendance & Peshki / Advances ----------
+    match /staffAttendance/{attId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create, update: if isValidId(attId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['staffEmail', 'staffName', 'date', 'bsDate', 'status', 'createdAt']);
+      allow delete: if isValidId(attId) && isAdmin();
+    }
+
+    match /staffAdvances/{advId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create: if isValidId(advId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['staffEmail', 'staffName', 'amount', 'type', 'date', 'bsDate', 'recordedBy', 'createdAt']) &&
+        isNonNegNumber(incoming().amount, 10000000);
+      allow update: if false;
+      allow delete: if isValidId(advId) && isAdmin();
+    }
+
+    // ---------- Multi-Branch & Stock Transfers ----------
+    match /branches/{branchId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create, update: if isValidId(branchId) && isAdmin() &&
+        incoming().keys().hasAll(['code', 'name', 'active']);
+      allow delete: if isValidId(branchId) && isAdmin();
+    }
+
+    match /stockTransfers/{trfId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create: if isValidId(trfId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['fromBranch', 'toBranch', 'ingredientSku', 'ingredientName', 'qty', 'unit', 'bsDate', 'adDate', 'transferredBy', 'createdAt']) &&
+        isNonNegNumber(incoming().qty, 1000000);
+      allow update: if false;
+      allow delete: if isValidId(trfId) && isAdmin();
+    }
+
+    // ---------- Hotel PMS Collections (Strictly Staff/Admin Isolated) ----------
+    match /roomTypes/{typeId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create, update: if isValidId(typeId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['code', 'name', 'baseRateNpr']) &&
+        isNonNegNumber(incoming().baseRateNpr, 5000000);
+      allow delete: if isValidId(typeId) && isAdmin();
+    }
+
+    match /rooms/{roomId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create, update: if isValidId(roomId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['roomNumber', 'floor', 'roomTypeId', 'status']) &&
+        incoming().status in ['clean', 'dirty', 'inspected', 'occupied', 'ooo', 'oos'];
+      allow delete: if isValidId(roomId) && isAdmin();
+    }
+
+    match /hotelReservations/{resId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create, update: if isValidId(resId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['reservationNo', 'roomId', 'roomNumber', 'guestName', 'checkInDate', 'checkOutDate', 'mealPlan', 'status']) &&
+        incoming().mealPlan in ['EP', 'CP', 'MAP', 'AP'] &&
+        incoming().status in ['confirmed', 'checked_in', 'checked_out', 'cancelled', 'no_show'];
+      allow delete: if isValidId(resId) && isAdmin();
+    }
+
+    match /guestKyc/{kycId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create, update: if isValidId(kycId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['reservationId', 'roomNumber', 'fullName', 'nationality', 'idType', 'idNumber', 'checkInDate']);
+      allow delete: if isValidId(kycId) && isAdmin();
+    }
+
+    match /guestFolioItems/{folioId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create: if isValidId(folioId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['reservationId', 'roomNumber', 'folioBucket', 'category', 'description', 'amountNpr', 'postedBy', 'createdAt']) &&
+        incoming().folioBucket in ['guest_extras', 'master_agency'];
+      allow update: if isValidId(folioId) && isStaffOrAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['folioBucket', 'voided', 'voidReason']);
+      allow delete: if false;
+    }
+
+    match /housekeepingLogs/{logId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create: if isValidId(logId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['roomId', 'roomNumber', 'previousStatus', 'newStatus', 'staffName', 'createdAt']);
+      allow update, delete: if false;
+    }
+
+    match /lostFound/{itemId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create, update: if isValidId(itemId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['roomNumber', 'itemDescription', 'foundBy', 'status', 'foundDate']);
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    match /nightAudits/{auditId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create: if isValidId(auditId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['businessDateAd', 'businessDateBs', 'fiscalYear', 'totalRooms', 'occupiedRooms', 'occupancyPct', 'adr', 'revpar', 'closedBy', 'createdAt']);
+      allow update, delete: if false;
+    }
+
+    match /banquetBookings/{bnqId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create, update: if isValidId(bnqId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['bookingNo', 'hallName', 'eventTitle', 'clientName', 'eventDateAd', 'pax', 'totalAmount', 'status']) &&
+        isNonNegNumber(incoming().totalAmount, 50000000);
+      allow delete: if isValidId(bnqId) && isAdmin();
+    }
+
+    match /fxRates/{code} {
+      allow get, list: if isStaffOrAdmin();
+      allow create, update: if code in ['USD', 'EUR', 'INR', 'GBP'] && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['code', 'name', 'rateToNpr']) &&
+        isNonNegNumber(incoming().rateToNpr, 10000);
+      allow delete: if false;
+    }
+
+    // ---------- Public Room Showcase (No PII; synced from roomTypes + rooms count) ----------
+    match /publicRooms/{typeId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(typeId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['code', 'name', 'baseRateNpr', 'maxAdults', 'totalUnits']) &&
+        incoming().keys().hasOnly([
+          'code', 'name', 'nameNp', 'baseRateNpr', 'extraBedRate', 'maxAdults', 'maxChildren',
+          'cpAddon', 'mapAddon', 'apAddon', 'amenities', 'totalUnits', 'availableNow', 'updatedAt'
+        ]) &&
+        incoming().code is string && incoming().code.size() >= 1 && incoming().code.size() <= 32 &&
+        incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 80 &&
+        isOptionalString(incoming(), 'nameNp', 80) &&
+        isNonNegNumber(incoming().baseRateNpr, 5000000) &&
+        (!('extraBedRate' in incoming()) || isNonNegNumber(incoming().extraBedRate, 500000)) &&
+        isNonNegNumber(incoming().maxAdults, 30) &&
+        (!('maxChildren' in incoming()) || isNonNegNumber(incoming().maxChildren, 30)) &&
+        (!('cpAddon' in incoming()) || isNonNegNumber(incoming().cpAddon, 500000)) &&
+        (!('mapAddon' in incoming()) || isNonNegNumber(incoming().mapAddon, 500000)) &&
+        (!('apAddon' in incoming()) || isNonNegNumber(incoming().apAddon, 500000)) &&
+        isOptionalString(incoming(), 'amenities', 400) &&
+        isNonNegNumber(incoming().totalUnits, 500) &&
+        (!('availableNow' in incoming()) || isNonNegNumber(incoming().availableNow, 500)) &&
+        (!('updatedAt' in incoming()) || incoming().updatedAt is timestamp);
+      allow delete: if isValidId(typeId) && isAdmin();
+    }
+
+    // ---------- Public Direct Room Booking Requests ----------
+    match /roomBookingRequests/{reqId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create: if isValidId(reqId) &&
+        incoming().keys().hasAll([
+          'guestName', 'guestPhone', 'roomTypeId', 'roomTypeName',
+          'checkInDate', 'checkOutDate', 'adults', 'mealPlan', 'estimatedTotalNpr', 'status', 'createdAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'guestName', 'guestPhone', 'guestEmail', 'roomTypeId', 'roomTypeName',
+          'checkInDate', 'checkOutDate', 'nights', 'adults', 'children', 'mealPlan',
+          'estimatedTotalNpr', 'advancePaymentMethod', 'advancePaymentRef', 'advanceAmount',
+          'notes', 'status', 'assignedReservationId', 'createdAt'
+        ]) &&
+        incoming().guestName is string && incoming().guestName.size() >= 1 && incoming().guestName.size() <= 80 &&
+        incoming().guestPhone is string && incoming().guestPhone.size() >= 6 && incoming().guestPhone.size() <= 32 &&
+        isOptionalString(incoming(), 'guestEmail', 120) &&
+        incoming().roomTypeId is string && incoming().roomTypeId.size() >= 1 && incoming().roomTypeId.size() <= 64 &&
+        incoming().roomTypeName is string && incoming().roomTypeName.size() >= 1 && incoming().roomTypeName.size() <= 80 &&
+        incoming().checkInDate is string && incoming().checkInDate.size() >= 8 && incoming().checkInDate.size() <= 20 &&
+        incoming().checkOutDate is string && incoming().checkOutDate.size() >= 8 && incoming().checkOutDate.size() <= 20 &&
+        isNonNegNumber(incoming().adults, 20) &&
+        (!('children' in incoming()) || isNonNegNumber(incoming().children, 20)) &&
+        (!('nights' in incoming()) || isNonNegNumber(incoming().nights, 365)) &&
+        incoming().mealPlan in ['EP', 'CP', 'MAP', 'AP'] &&
+        isNonNegNumber(incoming().estimatedTotalNpr, 50000000) &&
+        (!('advancePaymentMethod' in incoming()) || incoming().advancePaymentMethod in ['fonepay', 'esewa']) &&
+        isOptionalString(incoming(), 'advancePaymentRef', 60) &&
+        (!('advanceAmount' in incoming()) || isNonNegNumber(incoming().advanceAmount, 50000000)) &&
+        isOptionalString(incoming(), 'notes', 300) &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(reqId) && isStaffOrAdmin() &&
+        incoming().status in ['pending', 'confirmed', 'declined'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedReservationId']);
+      allow delete: if isValidId(reqId) && isAdmin();
+    }
+  }
+}
