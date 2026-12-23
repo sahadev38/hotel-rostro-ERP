@@ -5,6 +5,7 @@ import {
   Building2,
   CalendarDays,
   CheckCircle2,
+  Compass,
   FileText,
   KeyRound,
   MessageCircle,
@@ -20,6 +21,7 @@ import { useRestaurant } from '../context/RestaurantContext';
 import { RoomFolioDrawer } from './RoomFolioDrawer';
 import { GuestGrcModal } from './GuestGrcModal';
 import { GroupBillingPanel } from './GroupBillingPanel';
+import { ConciergeDeskPanel } from './ConciergeDeskPanel';
 import {
   addDaysIso,
   BOOKING_SOURCE_INFO,
@@ -43,7 +45,7 @@ import type {
   RoomType,
 } from '../types';
 
-type FrontDeskTab = 'rack' | 'tape' | 'groups' | 'setup';
+type FrontDeskTab = 'rack' | 'tape' | 'groups' | 'concierge' | 'setup';
 
 export function HotelFrontDeskView() {
   const { settings, formatMoney, customers } = useRestaurant();
@@ -338,6 +340,7 @@ export function HotelFrontDeskView() {
               ['rack', 'Room Rack', BedDouble],
               ['tape', '14-Day Tape Chart', CalendarDays],
               ['groups', 'Group Billing', Building2],
+              ['concierge', 'Concierge & Tours', Compass],
               ['setup', 'Rooms & Tariffs', Settings2],
             ] as const
           ).map(([id, label, Icon]) => (
@@ -686,6 +689,7 @@ export function HotelFrontDeskView() {
 
       {/* TAB 3: GROUP & AGENCY MASTER BILLING */}
       {tab === 'groups' && <GroupBillingPanel />}
+      {tab === 'concierge' && <ConciergeDeskPanel />}
 
       {/* TAB 4: ROOMS & TARIFFS SETUP */}
       {tab === 'setup' && (

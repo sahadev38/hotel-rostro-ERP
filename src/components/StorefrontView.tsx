@@ -449,10 +449,13 @@ export function StorefrontView({ onNavigate }: StorefrontViewProps) {
                     )}
                   </div>
 
-                  <h3 className="font-display text-base font-semibold text-[#121A16] mb-1.5">
+                  <h3 className="font-display text-base font-semibold text-[#121A16]">
                     {item.name}
                   </h3>
-                  <p className="text-sm text-[#4B5B54] leading-relaxed flex-1 mb-5">
+                  {item.nameNp && (
+                    <p className="text-xs text-[#047857] font-medium mb-1">{item.nameNp}</p>
+                  )}
+                  <p className="text-sm text-[#4B5B54] leading-relaxed flex-1 mb-5 mt-1">
                     {item.description}
                   </p>
 

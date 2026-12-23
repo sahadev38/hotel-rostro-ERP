@@ -11,6 +11,7 @@ import {
   isValidPanNumber,
   NEPAL_PRESET_SETTINGS,
 } from '../utils/nepal';
+import { STARTER_MENU } from '../data/starterWorkbook';
 import type { PropertyMode, RestaurantSettings, TaxRegMode, VoiceLang } from '../types';
 
 export function SettingsHubView() {
@@ -35,6 +36,7 @@ export function SettingsHubView() {
     staffAdvances,
     branches,
     saveSettings,
+    saveMenuItem,
     seedStarterWorkbook,
     notify,
   } = useRestaurant();
@@ -350,6 +352,28 @@ export function SettingsHubView() {
                       onChange={(e) => setField('currencySymbol', e.target.value)}
                       className="w-full h-10 px-3 rounded-lg border border-[#DCE3DF] bg-[#F6F8F7] font-mono"
                     />
+                  </div>
+                  <div className="sm:col-span-2 p-3.5 rounded-lg bg-[#ECFDF5]/60 border border-[#A7F3D0] flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-[#121A16] text-xs">
+                        Realistic NPR Menu &amp; Nepali Dishes · नेपाली मेनु र मूल्य सेटअप
+                      </p>
+                      <p className="text-[11px] text-[#4B5B54]">
+                        Syncs all 18 dishes (including Steam Momo, Dal Bhat Thali, Masala Chiya, Sel Roti &amp; combos) with NPR pricing and photography.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        for (const item of STARTER_MENU) {
+                          await saveMenuItem(item);
+                        }
+                        notify('Synced 18 NPR menu items & Nepali dishes / नेपाली मेनु र मूल्य अपडेट भयो');
+                      }}
+                      className="px-3.5 py-2 rounded-lg bg-[#047857] text-white text-xs font-semibold hover:bg-[#065F46] cursor-pointer shrink-0"
+                    >
+                      Apply NPR Menu (18 Items)
+                    </button>
                   </div>
                   <div className="sm:col-span-2">
                     <label className="block font-medium text-[#4B5B54] mb-1">Physical Address *</label>

@@ -238,6 +238,7 @@ export function TableQrOrderView({
 
                 <div className="min-w-0 flex-1">
                   <p className="font-display font-semibold text-sm text-[#121A16] truncate">{item.name}</p>
+                  {item.nameNp && <p className="text-[11px] font-medium text-[#047857]">{item.nameNp}</p>}
                   <p className="text-xs text-[#6D7D76] line-clamp-2 mt-0.5">{item.description}</p>
                   <p className="font-mono text-sm font-semibold text-[#121A16] tabular-nums mt-1.5">
                     {formatMoney(item.price)}

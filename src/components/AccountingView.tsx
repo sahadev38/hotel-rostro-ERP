@@ -80,6 +80,27 @@ export function AccountingView() {
   const [openingFloat, setOpeningFloat] = useState(5000);
   const [countedCash, setCountedCash] = useState('');
   const [shiftNotes, setShiftNotes] = useState('');
+  const [shiftLabel, setShiftLabel] = useState<'Morning' | 'Evening' | 'Night'>('Evening');
+  const [handoverTo, setHandoverTo] = useState('');
+  const [safeDrop, setSafeDrop] = useState(0);
+  const [noteCounts, setNoteCounts] = useState<Record<number, number>>({
+    1000: 0,
+    500: 0,
+    100: 0,
+    50: 0,
+    20: 0,
+    10: 0,
+    5: 0,
+  });
+  const [coinsAmount, setCoinsAmount] = useState(0);
+
+  const NPR_DENOMS = [1000, 500, 100, 50, 20, 10, 5] as const;
+  const noteTotal = useMemo(
+    () =>
+      NPR_DENOMS.reduce((sum, d) => sum + d * (Math.max(0, Number(noteCounts[d]) || 0)), 0) +
+      Math.max(0, Number(coinsAmount) || 0),
+    [noteCounts, coinsAmount]
+  );
 
   const fiscalMonths = useMemo(() => getFiscalMonthOptions(), []);
   const currentBs = useMemo(() => adToBs(new Date()), []);
@@ -364,10 +385,13 @@ export function AccountingView() {
       expectedCash: Number(metrics.expectedCash.toFixed(2)),
       countedCash: Number(counted.toFixed(2)),
       variance,
-      notes: shiftNotes.trim(),
+      notes: `[${shiftLabel} Shift]${handoverTo.trim() ? ` To: ${handoverTo.trim()}` : ''}${safeDrop > 0 ? ` · Safe drop: रू ${safeDrop}` : ''}${noteTotal > 0 ? ` · Note count: रू ${noteTotal}` : ''}${shiftNotes.trim() ? ` · ${shiftNotes.trim()}` : ''}`.slice(0, 200),
     });
     setCountedCash('');
     setShiftNotes('');
+    setSafeDrop(0);
+    setNoteCounts({ 1000: 0, 500: 0, 100: 0, 50: 0, 20: 0, 10: 0, 5: 0 });
+    setCoinsAmount(0);
   };
 
   const varianceLive =
@@ -482,7 +506,7 @@ export function AccountingView() {
             ['reconcile', 'Wallet/Bank Reconcile'],
             ['aggregators', 'Aggregators'],
             ['tax', `${settings.taxLabel} Return`],
-            ['shift', 'Shift Z-Report'],
+            ['shift', 'Cash Handover / Z-Report'],
             ['expenses', 'Expenses'],
             ['daybook', 'Daybook'],
           ] as const
@@ -829,85 +853,270 @@ export function AccountingView() {
         </div>
       )}
 
-      {/* Tab: Shift Close / Z-Report */}
+      {/* Tab: Shift Cash Handover / NPR Note Counter & Z-Report */}
       {tab === 'shift' && (
         <div className="grid lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-6 bg-white border border-[#DCE3DF] rounded-xl p-6 space-y-4 print-area">
-            <div className="flex items-center justify-between pb-3 border-b border-[#DCE3DF]">
+          <div className="lg:col-span-7 bg-white border border-[#DCE3DF] rounded-xl p-6 space-y-5 print-area">
+            <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-[#DCE3DF]">
               <div>
-                <h3 className="font-display font-bold text-lg text-[#121A16]">End-of-Shift Z-Report</h3>
+                <h3 className="font-display font-bold text-lg text-[#121A16]">
+                  Shift Cash Handover &amp; Z-Report · नगद मिलान र हस्तान्तरण
+                </h3>
                 <p className="text-xs text-[#6D7D76] font-mono">
                   BS {currentBs.iso} · AD {new Date().toISOString().slice(0, 10)} · FY {settings.fiscalYear || getBsFiscalYear()}
                 </p>
               </div>
-              <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DCE3DF] text-xs font-medium hover:bg-[#EFF4F1] cursor-pointer print:hidden">
-                <Printer className="w-3.5 h-3.5" />Print
+              <button
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DCE3DF] text-xs font-medium hover:bg-[#EFF4F1] cursor-pointer print:hidden"
+              >
+                <Printer className="w-3.5 h-3.5" />Print Slip / प्रिन्ट
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-sm">
+            {/* Shift Meta */}
+            <div className="grid sm:grid-cols-3 gap-3 text-xs">
               <div>
-                <label className="block text-xs text-[#6D7D76] mb-1">Opening Cash Float</label>
-                <input type="number" step="100" value={openingFloat} onChange={(e) => setOpeningFloat(Math.max(0, Number(e.target.value) || 0))} className="w-full h-10 px-3 rounded-lg border border-[#DCE3DF] font-mono tabular-nums" />
+                <label className="block text-[#4B5B54] font-medium mb-1">Shift / सिफ्ट</label>
+                <select
+                  value={shiftLabel}
+                  onChange={(e) => setShiftLabel(e.target.value as 'Morning' | 'Evening' | 'Night')}
+                  className="w-full h-9 px-2.5 rounded-lg border border-[#DCE3DF] bg-[#F6F8F7]"
+                >
+                  <option value="Morning">Morning / बिहानी</option>
+                  <option value="Evening">Evening / बेलुका</option>
+                  <option value="Night">Night / राति</option>
+                </select>
               </div>
               <div>
-                <label className="block text-xs text-[#6D7D76] mb-1">Actual Counted Cash</label>
-                <input type="number" step="0.01" value={countedCash} onChange={(e) => setCountedCash(e.target.value)} placeholder={metrics.expectedCash.toFixed(2)} className="w-full h-10 px-3 rounded-lg border border-[#DCE3DF] font-mono tabular-nums" />
+                <label className="block text-[#4B5B54] font-medium mb-1">Opening Float / सुरुवाती नगद</label>
+                <input
+                  type="number"
+                  step="100"
+                  value={openingFloat}
+                  onChange={(e) => setOpeningFloat(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-full h-9 px-3 rounded-lg border border-[#DCE3DF] font-mono tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-[#4B5B54] font-medium mb-1">Safe Drop / सेफमा राखेको</label>
+                <input
+                  type="number"
+                  step="100"
+                  value={safeDrop}
+                  onChange={(e) => setSafeDrop(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-full h-9 px-3 rounded-lg border border-[#DCE3DF] font-mono tabular-nums"
+                />
               </div>
             </div>
 
+            {/* Interactive NPR Denomination Counter */}
+            <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5]/40 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-display font-bold text-xs text-[#121A16]">
+                    NPR Cash Denomination Counter · नेपाली नोट गणना
+                  </p>
+                  <p className="text-[11px] text-[#4B5B54]">
+                    Enter note counts to automatically calculate actual cash in drawer.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 print:hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNoteCounts({ 1000: 0, 500: 0, 100: 0, 50: 0, 20: 0, 10: 0, 5: 0 });
+                      setCoinsAmount(0);
+                    }}
+                    className="px-2.5 py-1 rounded border border-[#DCE3DF] bg-white text-[11px] font-medium text-[#4B5B54] cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCountedCash(String(noteTotal))}
+                    className="px-3 py-1 rounded bg-[#047857] text-white text-[11px] font-semibold hover:bg-[#065F46] cursor-pointer"
+                  >
+                    Apply Total ({formatMoney(noteTotal)})
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                {NPR_DENOMS.map((denom) => {
+                  const qty = noteCounts[denom] || 0;
+                  return (
+                    <div key={denom} className="bg-white border border-[#DCE3DF] rounded-lg p-2 space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono font-bold text-[#047857]">रू {denom}</span>
+                        <span className="font-mono text-[10px] text-[#6D7D76] tabular-nums">
+                          {formatMoney(denom * qty)}
+                        </span>
+                      </div>
+                      <input
+                        type="number"
+                        min={0}
+                        step={1}
+                        value={qty || ''}
+                        placeholder="0 pcs"
+                        onChange={(e) => {
+                          const v = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                          const nextCounts = { ...noteCounts, [denom]: v };
+                          setNoteCounts(nextCounts);
+                          const nextSum =
+                            NPR_DENOMS.reduce((s, d) => s + d * (nextCounts[d] || 0), 0) +
+                            Math.max(0, Number(coinsAmount) || 0);
+                          setCountedCash(String(nextSum));
+                        }}
+                        className="w-full h-8 px-2 rounded border border-[#DCE3DF] font-mono tabular-nums text-right"
+                      />
+                    </div>
+                  );
+                })}
+                <div className="bg-white border border-[#DCE3DF] rounded-lg p-2 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[#121A16]">Coins / खुद्रा</span>
+                    <span className="font-mono text-[10px] text-[#6D7D76]">NPR</span>
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={coinsAmount || ''}
+                    placeholder="0"
+                    onChange={(e) => {
+                      const v = Math.max(0, Number(e.target.value) || 0);
+                      setCoinsAmount(v);
+                      const nextSum =
+                        NPR_DENOMS.reduce((s, d) => s + d * (noteCounts[d] || 0), 0) + v;
+                      setCountedCash(String(nextSum));
+                    }}
+                    className="w-full h-8 px-2 rounded border border-[#DCE3DF] font-mono tabular-nums text-right"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-xs font-semibold pt-2 border-t border-[#A7F3D0]">
+                <span>Total Counted Notes &amp; Coins / जम्मा गणना</span>
+                <span className="font-mono text-sm text-[#047857] tabular-nums">{formatMoney(noteTotal)}</span>
+              </div>
+            </div>
+
+            {/* Expected vs Actual Summary */}
             <div className="space-y-1.5 text-xs pt-2 border-t border-[#DCE3DF]">
-              <div className="flex justify-between"><span>Cash Sales</span><span className="font-mono tabular-nums">{formatMoney(metrics.cashSales)}</span></div>
+              <div className="flex justify-between"><span>Cash Sales / नगद बिक्री</span><span className="font-mono tabular-nums">{formatMoney(metrics.cashSales)}</span></div>
               <div className="flex justify-between"><span>Fonepay QR</span><span className="font-mono tabular-nums">{formatMoney(metrics.fonepaySales)}</span></div>
               <div className="flex justify-between"><span>eSewa</span><span className="font-mono tabular-nums">{formatMoney(metrics.esewaSales)}</span></div>
               <div className="flex justify-between"><span>Khalti</span><span className="font-mono tabular-nums">{formatMoney(metrics.khaltiSales)}</span></div>
-              <div className="flex justify-between"><span>Card Sales</span><span className="font-mono tabular-nums">{formatMoney(metrics.cardSales)}</span></div>
-              <div className="flex justify-between"><span>Bank Transfer</span><span className="font-mono tabular-nums">{formatMoney(metrics.bankSales)}</span></div>
-              <div className="flex justify-between text-[#B45309]"><span>Khata Issued (Credit)</span><span className="font-mono tabular-nums">{formatMoney(metrics.khataIssued)}</span></div>
-              <div className="flex justify-between text-[#047857]"><span>Khata Collected</span><span className="font-mono tabular-nums">{formatMoney(fKhataCollected)}</span></div>
-              <div className="flex justify-between text-[#B45309]"><span>Less: Cash Drawer Expenses</span><span className="font-mono tabular-nums">-{formatMoney(metrics.cashExpenses)}</span></div>
+              <div className="flex justify-between"><span>Card Sales / कार्ड</span><span className="font-mono tabular-nums">{formatMoney(metrics.cardSales)}</span></div>
+              <div className="flex justify-between"><span>Bank Transfer / बैंक</span><span className="font-mono tabular-nums">{formatMoney(metrics.bankSales)}</span></div>
+              <div className="flex justify-between text-[#B45309]"><span>Khata Issued / उधारो दिएको</span><span className="font-mono tabular-nums">{formatMoney(metrics.khataIssued)}</span></div>
+              <div className="flex justify-between text-[#047857]"><span>Khata Collected / उधारो उठेको</span><span className="font-mono tabular-nums">{formatMoney(fKhataCollected)}</span></div>
+              <div className="flex justify-between text-[#B45309]"><span>Less: Cash Expenses / नगद खर्च</span><span className="font-mono tabular-nums">-{formatMoney(metrics.cashExpenses)}</span></div>
               <div className="flex justify-between font-bold text-sm pt-2 border-t border-[#DCE3DF]">
-                <span>Expected Cash in Drawer</span>
+                <span>Expected Cash in Drawer / हुनुपर्ने नगद</span>
                 <span className="font-mono tabular-nums">{formatMoney(metrics.expectedCash)}</span>
               </div>
+              <div className="grid sm:grid-cols-2 gap-3 pt-2">
+                <div>
+                  <label className="block text-[11px] font-medium text-[#4B5B54] mb-1">
+                    Actual Counted Cash / गनेको नगद
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    value={countedCash}
+                    onChange={(e) => setCountedCash(e.target.value)}
+                    placeholder={metrics.expectedCash.toFixed(2)}
+                    className="w-full h-9 px-3 rounded-lg border border-[#DCE3DF] font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-[#4B5B54] mb-1">
+                    Handover To / बुझिलिने कर्मचारी
+                  </label>
+                  <input
+                    type="text"
+                    value={handoverTo}
+                    onChange={(e) => setHandoverTo(e.target.value)}
+                    placeholder="Next cashier / Manager name"
+                    className="w-full h-9 px-3 rounded-lg border border-[#DCE3DF]"
+                  />
+                </div>
+              </div>
               {countedCash !== '' && (
-                <div className={`flex justify-between font-semibold ${varianceLive === 0 ? 'text-[#047857]' : 'text-[#B91C1C]'}`}>
-                  <span>Drawer Variance</span>
-                  <span className="font-mono tabular-nums">{varianceLive >= 0 ? '+' : ''}{formatMoney(varianceLive)}</span>
+                <div
+                  className={`p-2.5 rounded-lg border flex justify-between items-center font-bold text-xs ${
+                    varianceLive === 0
+                      ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
+                      : 'bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C]'
+                  }`}
+                >
+                  <span>
+                    {varianceLive === 0
+                      ? 'Balanced Drawer / मिलान मिल्यो'
+                      : varianceLive > 0
+                        ? 'Cash Overage / बढी नगद'
+                        : 'Cash Shortage / नपुग नगद'}
+                  </span>
+                  <span className="font-mono tabular-nums text-sm">
+                    {varianceLive >= 0 ? '+' : ''}{formatMoney(varianceLive)}
+                  </span>
                 </div>
               )}
             </div>
 
-            <input type="text" value={shiftNotes} onChange={(e) => setShiftNotes(e.target.value)} placeholder="Shift notes / safe drop ref..." className="w-full h-10 px-3 rounded-lg border border-[#DCE3DF] text-xs" />
-            <button onClick={() => void handleCloseShift()} className="w-full py-2.5 rounded-lg bg-[#047857] text-white text-sm font-semibold hover:bg-[#065F46] cursor-pointer print:hidden">
-              Close Shift &amp; Save Z-Report
+            <input
+              type="text"
+              value={shiftNotes}
+              onChange={(e) => setShiftNotes(e.target.value)}
+              placeholder="Shift notes / safe drop ref / कैफियत..."
+              className="w-full h-9 px-3 rounded-lg border border-[#DCE3DF] text-xs"
+            />
+
+            {/* Printable Signature Lines */}
+            <div className="hidden print:grid grid-cols-2 gap-8 pt-8 text-xs text-center">
+              <div className="border-t border-[#121A16] pt-1.5">Handed Over By / बुझाउने</div>
+              <div className="border-t border-[#121A16] pt-1.5">Received By / बुझिलिने</div>
+            </div>
+
+            <button
+              onClick={() => void handleCloseShift()}
+              className="w-full py-2.5 rounded-lg bg-[#047857] text-white text-sm font-semibold hover:bg-[#065F46] cursor-pointer print:hidden"
+            >
+              Close Shift &amp; Save Handover Slip / सिफ्ट बन्द गर्नुहोस्
             </button>
           </div>
 
-          <div className="lg:col-span-6 bg-white border border-[#DCE3DF] rounded-xl overflow-hidden">
+          <div className="lg:col-span-5 bg-white border border-[#DCE3DF] rounded-xl overflow-hidden print:hidden">
             <div className="px-5 py-3.5 border-b border-[#DCE3DF] bg-[#EFF4F1] font-display text-sm font-semibold text-[#121A16]">
-              Closed Shift History ({shifts.length})
+              Closed Shift History / अघिल्ला सिफ्टहरू ({shifts.length})
             </div>
             {shifts.length === 0 ? (
               <p className="p-8 text-center text-xs text-[#6D7D76]">No shifts closed yet.</p>
             ) : (
               <div className="divide-y divide-[#DCE3DF]">
                 {shifts.map((s) => (
-                  <div key={s.id} className="p-4 flex items-center justify-between text-xs gap-2">
-                    <div>
+                  <div key={s.id} className="p-4 space-y-1 text-xs">
+                    <div className="flex items-center justify-between gap-2">
                       <p className="font-mono font-semibold text-[#121A16]">
-                        {s.bsDate ? `BS ${s.bsDate}` : s.date} <span className="font-normal text-[#6D7D76]">({s.date})</span>
+                        {s.bsDate ? `BS ${s.bsDate}` : s.date}{' '}
+                        <span className="font-normal text-[#6D7D76]">({s.date})</span>
                       </p>
-                      <p className="text-[#6D7D76]">
-                        Cash {formatMoney(s.cashSales)} · QR {formatMoney((s.fonepaySales ?? 0) + (s.esewaSales ?? 0) + (s.khaltiSales ?? 0))} · Card {formatMoney(s.cardSales)}
-                      </p>
-                    </div>
-                    <div className="text-right font-mono tabular-nums">
-                      <p className="font-semibold">Counted {formatMoney(s.countedCash)}</p>
-                      <p className={s.variance === 0 ? 'text-[#047857]' : 'text-[#B91C1C]'}>
+                      <span
+                        className={`font-mono font-semibold ${
+                          s.variance === 0 ? 'text-[#047857]' : 'text-[#B91C1C]'
+                        }`}
+                      >
                         Var {s.variance >= 0 ? '+' : ''}{formatMoney(s.variance)}
-                      </p>
+                      </span>
                     </div>
+                    <p className="text-[#6D7D76]">
+                      Cash {formatMoney(s.cashSales)} · QR {formatMoney((s.fonepaySales ?? 0) + (s.esewaSales ?? 0) + (s.khaltiSales ?? 0))} · Card {formatMoney(s.cardSales)}
+                    </p>
+                    <p className="font-mono text-[11px] text-[#4B5B54]">
+                      Expected {formatMoney(s.expectedCash)} · Counted {formatMoney(s.countedCash)}
+                    </p>
+                    {s.notes && <p className="text-[11px] text-[#047857]">{s.notes}</p>}
                   </div>
                 ))}
               </div>
