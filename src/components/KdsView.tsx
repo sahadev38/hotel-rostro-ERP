@@ -20,16 +20,16 @@ import { adToBs } from '../utils/nepal';
 import { t, type UiLang } from '../utils/i18n';
 import { buildWhatsAppReadyUrl } from '../utils/whatsapp';
 import {
-  KDS_CHIME_PRESETS,
   loadKdsChimeSettings,
   playKdsChime,
   saveKdsChimeSettings,
   unlockKdsAudio,
-  type KdsChimePreset,
   type KdsChimeSettings,
 } from '../utils/kdsChime';
+import { voiceEngine } from '../utils/voiceEngine';
 import { KITCHEN_STATIONS, type OrderRecord, type OrderStatus } from '../types';
 import { StaffPinSwitcher } from './StaffPinSwitcher';
+import { KdsAudioSettingsPanel } from './KdsAudioSettingsPanel';
 
 function formatElapsed(createdAt: Date, nowMs: number): { label: string; minutes: number } {
   const diffSec = Math.max(0, Math.floor((nowMs - createdAt.getTime()) / 1000));
@@ -68,9 +68,15 @@ export function KdsView() {
     setChimeSettings((prev) => {
       const next = { ...prev, ...patch };
       saveKdsChimeSettings(next);
+      voiceEngine.setVolume(next.voiceVolume);
       return next;
     });
   };
+
+  // Keep shared voiceEngine volume aligned with KDS voice volume slider
+  useEffect(() => {
+    voiceEngine.setVolume(chimeSettings.voiceVolume);
+  }, [chimeSettings.voiceVolume]);
 
   // Unlock browser AudioContext automatically on the first user interaction inside KDS
   useEffect(() => {
@@ -217,6 +223,11 @@ export function KdsView() {
   };
 
   const announceTicket = (order: OrderRecord) => {
+    if (!chimeSettings.voiceAlertsEnabled) {
+      notify('Voice alerts are muted in Audio Alerts settings.', 'amber');
+      return;
+    }
+    voiceEngine.setVolume(chimeSettings.voiceVolume);
     if (settings.voiceLang === 'ne-NP') {
       const target = order.tableNumber ? `टेबल ${order.tableNumber}` : 'टेकअवे';
       speakTest(`अर्डर नम्बर ${order.orderNumber}, ${target} तयार भयो।`);
@@ -286,205 +297,14 @@ export function KdsView() {
       </div>
 
       {chimeOpen && (
-        <div className="bg-white border border-[#DCE3DF] rounded-xl p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#DCE3DF]">
-            <div>
-              <h3 className="font-display text-sm font-bold text-[#121A16]">
-                Custom KDS Audio Chime Settings (Web Audio API)
-              </h3>
-              <p className="text-xs text-[#6D7D76]">
-                Synthesized locally with zero downloads — works offline on kitchen tablets and displays.
-              </p>
-            </div>
-            <button
-              onClick={() => setChimeOpen(false)}
-              className="p-1 text-[#6D7D76] hover:text-[#121A16] cursor-pointer"
-              aria-label="Close chime settings"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-            {KDS_CHIME_PRESETS.map((p) => {
-              const active = chimeSettings.preset === p.id;
-              return (
-                <button
-                  key={p.id}
-                  onClick={() => {
-                    updateChimeSettings({ preset: p.id as KdsChimePreset });
-                    playKdsChime(chimeSettings, { preset: p.id, repeats: 1 });
-                  }}
-                  className={`text-left p-3 rounded-xl border transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#ECFDF5] border-[#047857]'
-                      : 'bg-[#F6F8F7] border-[#DCE3DF] hover:border-[#047857]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className={`text-xs font-bold ${active ? 'text-[#047857]' : 'text-[#121A16]'}`}>
-                      {p.label}
-                    </span>
-                    <Volume2 className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#047857]' : 'text-[#6D7D76]'}`} />
-                  </div>
-                  <p className="text-[11px] text-[#6D7D76] mt-1">{p.desc}</p>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="grid md:grid-cols-3 gap-4 pt-2 items-center text-xs">
-            <label className="space-y-1.5">
-              <div className="flex items-center justify-between font-medium text-[#4B5B54]">
-                <span>Volume</span>
-                <span className="font-mono font-bold text-[#121A16]">{Math.round(chimeSettings.volume * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min={0.1}
-                max={1}
-                step={0.05}
-                value={chimeSettings.volume}
-                onChange={(e) => updateChimeSettings({ volume: Number(e.target.value) })}
-                className="w-full accent-[#047857] cursor-pointer"
-              />
-            </label>
-
-            <div className="space-y-1.5">
-              <span className="font-medium text-[#4B5B54] block">Chime Repeats</span>
-              <div className="flex gap-1.5">
-                {([1, 2, 3] as const).map((r) => (
-                  <button
-                    key={r}
-                    onClick={() => updateChimeSettings({ repeats: r })}
-                    className={`flex-1 py-1.5 rounded-lg border font-mono font-bold cursor-pointer ${
-                      chimeSettings.repeats === r
-                        ? 'bg-[#047857] border-[#047857] text-white'
-                        : 'bg-white border-[#DCE3DF] text-[#4B5B54]'
-                    }`}
-                  >
-                    {r}×
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-2">
-              <label className="inline-flex items-center gap-2 text-[#4B5B54] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={chimeSettings.overdueAlert}
-                  onChange={(e) => updateChimeSettings({ overdueAlert: e.target.checked })}
-                  className="rounded border-[#C3CEC8] text-[#047857]"
-                />
-                Alert once when ticket hits 14 min
-              </label>
-              <label className="inline-flex items-center gap-2 text-[#4B5B54] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={chimeSettings.barBrightShift}
-                  onChange={(e) => updateChimeSettings({ barBrightShift: e.target.checked })}
-                  className="rounded border-[#C3CEC8] text-[#047857]"
-                />
-                Higher pitch for Bar/BOT drink orders
-              </label>
-            </div>
-          </div>
-
-          <div className="grid sm:grid-cols-2 gap-3 pt-2 border-t border-[#DCE3DF] text-xs">
-            <div className="space-y-2 p-3 rounded-xl bg-[#F6F8F7] border border-[#DCE3DF]">
-              <label className="inline-flex items-center gap-2 font-semibold text-[#121A16] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={chimeSettings.alertTableQr}
-                  onChange={(e) => updateChimeSettings({ alertTableQr: e.target.checked })}
-                  className="rounded border-[#C3CEC8] text-[#047857]"
-                />
-                Chime on new Table QR orders
-              </label>
-              <select
-                value={chimeSettings.tableQrPreset}
-                onChange={(e) => {
-                  const preset = e.target.value as KdsChimePreset;
-                  updateChimeSettings({ tableQrPreset: preset });
-                  playKdsChime({ ...chimeSettings, tableQrPreset: preset }, { orderKind: 'table_qr', repeats: 1 });
-                }}
-                className="w-full h-9 px-2.5 rounded-lg border border-[#DCE3DF] bg-white text-xs text-[#121A16]"
-              >
-                {KDS_CHIME_PRESETS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-2 p-3 rounded-xl bg-[#F6F8F7] border border-[#DCE3DF]">
-              <label className="inline-flex items-center gap-2 font-semibold text-[#121A16] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={chimeSettings.alertTakeaway}
-                  onChange={(e) => updateChimeSettings({ alertTakeaway: e.target.checked })}
-                  className="rounded border-[#C3CEC8] text-[#047857]"
-                />
-                Chime on new Takeaway orders
-              </label>
-              <select
-                value={chimeSettings.takeawayPreset}
-                onChange={(e) => {
-                  const preset = e.target.value as KdsChimePreset;
-                  updateChimeSettings({ takeawayPreset: preset });
-                  playKdsChime({ ...chimeSettings, takeawayPreset: preset }, { orderKind: 'takeaway', repeats: 1 });
-                }}
-                className="w-full h-9 px-2.5 rounded-lg border border-[#DCE3DF] bg-white text-xs text-[#121A16]"
-              >
-                {KDS_CHIME_PRESETS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2 pt-2 border-t border-[#DCE3DF]">
-            <button
-              onClick={() => playKdsChime(chimeSettings, { orderKind: 'standard' })}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#047857] text-white text-xs font-semibold hover:bg-[#065F46] cursor-pointer"
-            >
-              <Bell className="w-3.5 h-3.5" />
-              Test Kitchen Chime
-            </button>
-            <button
-              onClick={() => playKdsChime(chimeSettings, { orderKind: 'table_qr' })}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#047857] text-[#047857] bg-[#ECFDF5] text-xs font-semibold cursor-pointer"
-            >
-              <Volume2 className="w-3.5 h-3.5" />
-              Test Table QR
-            </button>
-            <button
-              onClick={() => playKdsChime(chimeSettings, { orderKind: 'takeaway' })}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#FDE68A] text-[#B45309] bg-[#FFFBEB] text-xs font-semibold cursor-pointer"
-            >
-              <Volume2 className="w-3.5 h-3.5" />
-              Test Takeaway
-            </button>
-            <button
-              onClick={() => playKdsChime(chimeSettings, { isBarOrder: true })}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#DCE3DF] text-[#121A16] bg-white text-xs font-semibold cursor-pointer"
-            >
-              <Volume2 className="w-3.5 h-3.5" />
-              Test Bar Pitch
-            </button>
-            <button
-              onClick={() => playKdsChime(chimeSettings, { isOverdue: true, repeats: 1 })}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#FECACA] text-[#B91C1C] bg-[#FEF2F2] text-xs font-semibold cursor-pointer"
-            >
-              <Clock className="w-3.5 h-3.5" />
-              Test Overdue Alert
-            </button>
-          </div>
-        </div>
+        <KdsAudioSettingsPanel
+          settings={chimeSettings}
+          voiceLang={settings.voiceLang || 'en-US'}
+          onUpdate={updateChimeSettings}
+          onClose={() => setChimeOpen(false)}
+          onTestVoice={(sample) => speakTest(sample)}
+          notify={notify}
+        />
       )}
 
       {recentAlert && (
