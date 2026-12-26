@@ -376,6 +376,8 @@
     "/creditNotes/{noteId}": { "schema": { "type": "object" }, "description": "Immutable IRD Credit Notes cross-referenced to locked fiscal invoices." },
     "/khataLedger/{entryId}": { "schema": { "type": "object" }, "description": "Append-only customer Khata (credit/due) charge and payment ledger." },
     "/counters/{counterId}": { "schema": { "type": "object" }, "description": "Sequential fiscal year counters for invoices, credit notes, KOT, and BOT." },
+    "/saasTenants/{tenantId}": { "schema": { "type": "object" }, "description": "Super-admin-only SaaS client registry, plan tiers, renewal dates, and module feature flags." },
+    "/saasInvoices/{invId}": { "schema": { "type": "object" }, "description": "Super-admin-only SaaS subscription invoices with Fonepay/eSewa/Khalti/Bank payment proof tracking." },
     "/meta/{docId}": { "schema": { "$ref": "#/entities/MetaFlag" }, "description": "Initialization sentinel for workbook seeding." }
   }
 }

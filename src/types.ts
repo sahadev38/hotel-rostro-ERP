@@ -94,7 +94,8 @@ export type AppView =
   | 'hotel_night_audit'
   | 'hotel_kyc_register'
   | 'hotel_banquet'
-  | 'hotel_qr';
+  | 'hotel_qr'
+  | 'saas_admin';
 
 export interface MenuItem {
   id: string;
@@ -1031,3 +1032,191 @@ export interface RoomBookingRequest {
   assignedReservationId?: string;
   createdAt: Date;
 }
+
+// ==========================================
+// SAAS SUPER-ADMIN CONTROL PANEL TYPES
+// ==========================================
+
+export type SaasPlanId =
+  | 'trial'
+  | 'starter_cafe'
+  | 'pro_restaurant'
+  | 'hotel_suite'
+  | 'enterprise';
+
+export type SaasTenantStatus =
+  | 'trial'
+  | 'active'
+  | 'past_due'
+  | 'suspended'
+  | 'churned';
+
+export type SaasBillingCycle = 'monthly' | 'annual';
+
+export type SaasPaymentMethod = 'fonepay' | 'esewa' | 'khalti' | 'bank' | 'cash';
+
+export interface SaasFeatureFlags {
+  hotelPms: boolean;
+  qrOrdering: boolean;
+  accountingIrd: boolean;
+  whatsappPromo: boolean;
+  banquetEvents: boolean;
+  onlineStorefront: boolean;
+}
+
+export interface SaasPlanDef {
+  id: SaasPlanId;
+  name: string;
+  nameNp: string;
+  tagline: string;
+  monthlyPriceNpr: number;
+  annualPriceNpr: number;
+  maxBranches: number;
+  maxStaff: number;
+  maxRooms: number;
+  features: SaasFeatureFlags;
+}
+
+export interface SaasTenant {
+  id: string;
+  slug: string;
+  businessName: string;
+  businessNameNp?: string;
+  ownerName: string;
+  ownerEmail: string;
+  phone: string;
+  city: string;
+  panVatNo?: string;
+  propertyType: PropertyMode;
+  planId: SaasPlanId;
+  billingCycle: SaasBillingCycle;
+  monthlyPriceNpr: number;
+  status: SaasTenantStatus;
+  trialEndsAt?: string;
+  renewalDate: string;
+  maxBranches: number;
+  maxStaff: number;
+  maxRooms: number;
+  features: SaasFeatureFlags;
+  notes?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface SaasInvoice {
+  id: string;
+  invoiceNo: string;
+  tenantId: string;
+  tenantName: string;
+  planId: SaasPlanId;
+  billingCycle: SaasBillingCycle;
+  periodLabel: string;
+  amountNpr: number;
+  paymentMethod: SaasPaymentMethod;
+  paymentRef?: string;
+  paymentProofNote?: string;
+  status: 'pending' | 'paid' | 'overdue' | 'void';
+  dueDate: string;
+  paidAt?: string;
+  bsDate: string;
+  createdAt: Date;
+}
+
+export const SAAS_PLANS: SaasPlanDef[] = [
+  {
+    id: 'trial',
+    name: 'Free Trial',
+    nameNp: 'निःशुल्क ट्रायल',
+    tagline: '14-day full sandbox evaluation',
+    monthlyPriceNpr: 0,
+    annualPriceNpr: 0,
+    maxBranches: 1,
+    maxStaff: 5,
+    maxRooms: 10,
+    features: {
+      hotelPms: true,
+      qrOrdering: true,
+      accountingIrd: true,
+      whatsappPromo: true,
+      banquetEvents: false,
+      onlineStorefront: true,
+    },
+  },
+  {
+    id: 'starter_cafe',
+    name: 'Starter Cafe',
+    nameNp: 'स्टार्टर क्याफे',
+    tagline: 'POS, KDS & Table QR for single cafés',
+    monthlyPriceNpr: 1999,
+    annualPriceNpr: 19990,
+    maxBranches: 1,
+    maxStaff: 6,
+    maxRooms: 0,
+    features: {
+      hotelPms: false,
+      qrOrdering: true,
+      accountingIrd: false,
+      whatsappPromo: false,
+      banquetEvents: false,
+      onlineStorefront: true,
+    },
+  },
+  {
+    id: 'pro_restaurant',
+    name: 'Pro Restaurant',
+    nameNp: 'प्रो रेस्टुरेन्ट',
+    tagline: 'Multi-branch POS, IRD Tax & WhatsApp CRM',
+    monthlyPriceNpr: 3999,
+    annualPriceNpr: 39990,
+    maxBranches: 3,
+    maxStaff: 20,
+    maxRooms: 0,
+    features: {
+      hotelPms: false,
+      qrOrdering: true,
+      accountingIrd: true,
+      whatsappPromo: true,
+      banquetEvents: false,
+      onlineStorefront: true,
+    },
+  },
+  {
+    id: 'hotel_suite',
+    name: 'Hotel & Resort Suite',
+    nameNp: 'होटल र रिसोर्ट सुइट',
+    tagline: 'Full Restaurant OS + Hotel PMS, KYC & Banquet',
+    monthlyPriceNpr: 6999,
+    annualPriceNpr: 69990,
+    maxBranches: 5,
+    maxStaff: 50,
+    maxRooms: 60,
+    features: {
+      hotelPms: true,
+      qrOrdering: true,
+      accountingIrd: true,
+      whatsappPromo: true,
+      banquetEvents: true,
+      onlineStorefront: true,
+    },
+  },
+  {
+    id: 'enterprise',
+    name: 'Enterprise Multi-Site',
+    nameNp: 'इन्टरप्राइज ग्रुप',
+    tagline: 'Hotel groups & chains with priority SLA',
+    monthlyPriceNpr: 12999,
+    annualPriceNpr: 129990,
+    maxBranches: 25,
+    maxStaff: 200,
+    maxRooms: 300,
+    features: {
+      hotelPms: true,
+      qrOrdering: true,
+      accountingIrd: true,
+      whatsappPromo: true,
+      banquetEvents: true,
+      onlineStorefront: true,
+    },
+  },
+];
+

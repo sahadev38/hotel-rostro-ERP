@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { RestaurantProvider, useRestaurant } from './context/RestaurantContext';
+import { SaasProvider } from './context/SaasContext';
 import { HotelProvider } from './context/HotelContext';
 import { StorefrontView } from './components/StorefrontView';
 import { TableQrOrderView } from './components/TableQrOrderView';
@@ -34,6 +35,7 @@ import { HotelNightAuditView } from './components/HotelNightAuditView';
 import { HotelKycRegisterView } from './components/HotelKycRegisterView';
 import { HotelBanquetView } from './components/HotelBanquetView';
 import { HotelRoomQrView } from './components/HotelRoomQrView';
+import { SaasAdminView } from './components/SaasAdminView';
 import type { AppView } from './types';
 
 function ToastRegion() {
@@ -68,7 +70,7 @@ function ToastRegion() {
 }
 
 function AppRouter() {
-  const { authReady, isStaffAuthorized } = useRestaurant();
+  const { authReady, isStaffAuthorized, isBootstrappedOwner } = useRestaurant();
   const [view, setView] = useState<AppView>('storefront');
   const [tableNumber, setTableNumber] = useState(4);
   const [roomNumber, setRoomNumber] = useState('101');
@@ -202,6 +204,12 @@ function AppRouter() {
         {view === 'hotel_kyc_register' && <HotelKycRegisterView />}
         {view === 'hotel_banquet' && <HotelBanquetView />}
         {view === 'hotel_qr' && <HotelRoomQrView />}
+        {view === 'saas_admin' &&
+          (isBootstrappedOwner ? (
+            <SaasAdminView />
+          ) : (
+            <OrgDashboardView onNavigate={handleNavigate} />
+          ))}
       </OperationsShell>
       <ToastRegion />
     </>
@@ -212,9 +220,11 @@ export default function App() {
   return (
     <ErrorBoundary>
       <RestaurantProvider>
-        <HotelProvider>
-          <AppRouter />
-        </HotelProvider>
+        <SaasProvider>
+          <HotelProvider>
+            <AppRouter />
+          </HotelProvider>
+        </SaasProvider>
       </RestaurantProvider>
     </ErrorBoundary>
   );

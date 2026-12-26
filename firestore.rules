@@ -1037,5 +1037,87 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedReservationId']);
       allow delete: if isValidId(reqId) && isAdmin();
     }
+
+    // ---------- SaaS Super-Admin Control Panel (Owner-Email Verified Only) ----------
+    function isValidSaasFeatures(f) {
+      return f is map &&
+        f.keys().hasAll(['hotelPms', 'qrOrdering', 'accountingIrd', 'whatsappPromo', 'banquetEvents', 'onlineStorefront']) &&
+        f.keys().hasOnly(['hotelPms', 'qrOrdering', 'accountingIrd', 'whatsappPromo', 'banquetEvents', 'onlineStorefront']) &&
+        f.hotelPms is bool &&
+        f.qrOrdering is bool &&
+        f.accountingIrd is bool &&
+        f.whatsappPromo is bool &&
+        f.banquetEvents is bool &&
+        f.onlineStorefront is bool;
+    }
+
+    match /saasTenants/{tenantId} {
+      allow get, list: if isBootstrappedAdmin();
+      allow create, update: if isValidId(tenantId) && isBootstrappedAdmin() &&
+        incoming().keys().hasAll([
+          'slug', 'businessName', 'ownerName', 'ownerEmail', 'phone', 'city',
+          'propertyType', 'planId', 'billingCycle', 'monthlyPriceNpr', 'status',
+          'renewalDate', 'maxBranches', 'maxStaff', 'maxRooms', 'features'
+        ]) &&
+        incoming().keys().hasOnly([
+          'slug', 'businessName', 'businessNameNp', 'ownerName', 'ownerEmail', 'phone', 'city',
+          'panVatNo', 'propertyType', 'planId', 'billingCycle', 'monthlyPriceNpr', 'status',
+          'trialEndsAt', 'renewalDate', 'maxBranches', 'maxStaff', 'maxRooms', 'features',
+          'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().slug is string && incoming().slug.size() >= 2 && incoming().slug.size() <= 60 &&
+        incoming().businessName is string && incoming().businessName.size() >= 2 && incoming().businessName.size() <= 100 &&
+        isOptionalString(incoming(), 'businessNameNp', 100) &&
+        incoming().ownerName is string && incoming().ownerName.size() >= 1 && incoming().ownerName.size() <= 80 &&
+        incoming().ownerEmail is string && incoming().ownerEmail.size() >= 3 && incoming().ownerEmail.size() <= 120 &&
+        incoming().phone is string && incoming().phone.size() >= 5 && incoming().phone.size() <= 32 &&
+        incoming().city is string && incoming().city.size() >= 2 && incoming().city.size() <= 60 &&
+        isOptionalString(incoming(), 'panVatNo', 32) &&
+        incoming().propertyType in ['restaurant', 'hotel', 'both'] &&
+        incoming().planId in ['trial', 'starter_cafe', 'pro_restaurant', 'hotel_suite', 'enterprise'] &&
+        incoming().billingCycle in ['monthly', 'annual'] &&
+        isNonNegNumber(incoming().monthlyPriceNpr, 500000) &&
+        incoming().status in ['trial', 'active', 'past_due', 'suspended', 'churned'] &&
+        isOptionalString(incoming(), 'trialEndsAt', 20) &&
+        incoming().renewalDate is string && incoming().renewalDate.size() >= 8 && incoming().renewalDate.size() <= 20 &&
+        isNonNegNumber(incoming().maxBranches, 500) &&
+        isNonNegNumber(incoming().maxStaff, 5000) &&
+        isNonNegNumber(incoming().maxRooms, 5000) &&
+        isValidSaasFeatures(incoming().features) &&
+        isOptionalString(incoming(), 'notes', 400) &&
+        (!('createdAt' in incoming()) || incoming().createdAt is timestamp) &&
+        (!('updatedAt' in incoming()) || incoming().updatedAt is timestamp);
+      allow delete: if isValidId(tenantId) && isBootstrappedAdmin();
+    }
+
+    match /saasInvoices/{invId} {
+      allow get, list: if isBootstrappedAdmin();
+      allow create, update: if isValidId(invId) && isBootstrappedAdmin() &&
+        incoming().keys().hasAll([
+          'invoiceNo', 'tenantId', 'tenantName', 'planId', 'billingCycle',
+          'periodLabel', 'amountNpr', 'paymentMethod', 'status', 'dueDate', 'bsDate'
+        ]) &&
+        incoming().keys().hasOnly([
+          'invoiceNo', 'tenantId', 'tenantName', 'planId', 'billingCycle',
+          'periodLabel', 'amountNpr', 'paymentMethod', 'paymentRef', 'paymentProofNote',
+          'status', 'dueDate', 'paidAt', 'bsDate', 'createdAt'
+        ]) &&
+        incoming().invoiceNo is string && incoming().invoiceNo.size() >= 2 && incoming().invoiceNo.size() <= 40 &&
+        incoming().tenantId is string && incoming().tenantId.size() >= 2 && incoming().tenantId.size() <= 128 &&
+        incoming().tenantName is string && incoming().tenantName.size() >= 1 && incoming().tenantName.size() <= 100 &&
+        incoming().planId in ['trial', 'starter_cafe', 'pro_restaurant', 'hotel_suite', 'enterprise'] &&
+        incoming().billingCycle in ['monthly', 'annual'] &&
+        incoming().periodLabel is string && incoming().periodLabel.size() >= 2 && incoming().periodLabel.size() <= 60 &&
+        isNonNegNumber(incoming().amountNpr, 5000000) &&
+        incoming().paymentMethod in ['fonepay', 'esewa', 'khalti', 'bank', 'cash'] &&
+        isOptionalString(incoming(), 'paymentRef', 80) &&
+        isOptionalString(incoming(), 'paymentProofNote', 240) &&
+        incoming().status in ['pending', 'paid', 'overdue', 'void'] &&
+        incoming().dueDate is string && incoming().dueDate.size() >= 8 && incoming().dueDate.size() <= 20 &&
+        isOptionalString(incoming(), 'paidAt', 32) &&
+        incoming().bsDate is string && incoming().bsDate.size() >= 8 && incoming().bsDate.size() <= 20 &&
+        (!('createdAt' in incoming()) || incoming().createdAt is timestamp);
+      allow delete: if isValidId(invId) && isBootstrappedAdmin();
+    }
   }
 }
