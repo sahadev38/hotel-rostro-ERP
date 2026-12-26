@@ -9,6 +9,8 @@ import {
   List,
   MessageCircle,
   Minus,
+  PauseCircle,
+  PlayCircle,
   Plus,
   Printer,
   QrCode,
@@ -26,6 +28,7 @@ import { useHotel } from '../context/HotelContext';
 import { CustomizeItemModal } from './CustomizeItemModal';
 import { ManagerPinModal } from './ManagerPinModal';
 import { LoyaltyLookupWidget, type LoyaltySelection } from './LoyaltyLookupWidget';
+import { PosBillSplitterModal } from './PosBillSplitterModal';
 import { buildWhatsAppBillUrl } from '../utils/whatsapp';
 import { computeLoyaltyDiscountAmount } from '../utils/loyalty';
 import { t, type UiLang } from '../utils/i18n';
@@ -43,12 +46,15 @@ import {
   type CartItem,
   type DeliveryChannel,
   type FulfillmentType,
+  type HeldPosTab,
   type InvoiceType,
   type MenuItem,
   type OrderRecord,
   type PaymentMethod,
   type SelectedModifier,
 } from '../types';
+
+const HELD_TABS_KEY = 'greenleaf_pos_held_tabs_v1';
 
 export function PosView() {
   const {
@@ -119,6 +125,63 @@ export function PosView() {
     rewardTierId: null,
     discountAmount: 0,
   });
+
+  // Held / Parked Tabs for waiter & cashier speed
+  const [heldTabs, setHeldTabs] = useState<HeldPosTab[]>(() => {
+    try {
+      const raw = localStorage.getItem(HELD_TABS_KEY);
+      return raw ? (JSON.parse(raw) as HeldPosTab[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [heldDrawerOpen, setHeldDrawerOpen] = useState(false);
+  const [billSplitterOpen, setBillSplitterOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(HELD_TABS_KEY, JSON.stringify(heldTabs));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [heldTabs]);
+
+  const handleHoldCurrentTab = () => {
+    if (cart.length === 0) return;
+    const label =
+      fulfillment === 'dine_in'
+        ? `Table #${tableNumber}${customerName ? ` · ${customerName}` : ''}`
+        : `${fulfillment === 'delivery' ? 'Delivery' : 'Takeaway'}${customerName ? ` · ${customerName}` : ''}`;
+    const tab: HeldPosTab = {
+      id: `hold_${Date.now().toString(36)}`,
+      label,
+      fulfillment,
+      tableNumber,
+      customerName,
+      customerPan,
+      discountPct,
+      cart,
+      savedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    };
+    setHeldTabs((prev) => [tab, ...prev]);
+    setCart([]);
+    setCustomerName('');
+    setCustomerPan('');
+    setDiscountPct(0);
+    notify(`Held tab: ${label}`);
+  };
+
+  const handleResumeHeldTab = (tab: HeldPosTab) => {
+    setFulfillment(tab.fulfillment);
+    setTableNumber(tab.tableNumber);
+    setCustomerName(tab.customerName);
+    setCustomerPan(tab.customerPan);
+    setDiscountPct(tab.discountPct);
+    setCart(tab.cart);
+    setHeldTabs((prev) => prev.filter((t) => t.id !== tab.id));
+    setHeldDrawerOpen(false);
+    notify(`Resumed tab: ${tab.label}`);
+  };
 
   useEffect(() => {
     if (!receiptOrder) {
@@ -751,6 +814,31 @@ export function PosView() {
         {/* Right: Ticket Panel */}
         <div className="lg:col-span-5 xl:col-span-4 bg-white border border-[#DCE3DF] rounded-xl overflow-hidden lg:sticky lg:top-20">
           <div className="p-4 border-b border-[#DCE3DF] bg-[#F6F8F7] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                onClick={handleHoldCurrentTab}
+                disabled={cart.length === 0}
+                className="flex-1 h-8 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] text-[#B45309] text-[11px] font-semibold inline-flex items-center justify-center gap-1 disabled:opacity-40 cursor-pointer"
+              >
+                <PauseCircle className="w-3.5 h-3.5" />
+                Hold Tab
+              </button>
+              <button
+                onClick={() => setHeldDrawerOpen(true)}
+                className="flex-1 h-8 rounded-lg border border-[#DCE3DF] bg-white text-[#121A16] text-[11px] font-semibold inline-flex items-center justify-center gap-1 hover:bg-[#EFF4F1] cursor-pointer"
+              >
+                <PlayCircle className="w-3.5 h-3.5 text-[#047857]" />
+                Held ({heldTabs.length})
+              </button>
+              <button
+                onClick={() => setBillSplitterOpen(true)}
+                disabled={cart.length === 0}
+                className="flex-1 h-8 rounded-lg border border-[#DCE3DF] bg-white text-[#121A16] text-[11px] font-semibold inline-flex items-center justify-center gap-1 hover:bg-[#EFF4F1] disabled:opacity-40 cursor-pointer"
+              >
+                <Split className="w-3.5 h-3.5 text-[#047857]" />
+                Split Bill
+              </button>
+            </div>
             <div className="grid grid-cols-3 gap-1.5">
               {(
                 [
@@ -1363,6 +1451,74 @@ export function PosView() {
             void logAuditEvent('pin_override_discount', `Approved ${val}% POS discount`);
           }}
         />
+      )}
+
+      {billSplitterOpen && cart.length > 0 && (
+        <PosBillSplitterModal
+          items={cart}
+          total={totals.total}
+          vatAmount={totals.vatAmount}
+          formatMoney={formatMoney}
+          onClose={() => setBillSplitterOpen(false)}
+        />
+      )}
+
+      {heldDrawerOpen && (
+        <div className="fixed inset-0 z-50 bg-[#121A16]/40 flex justify-end">
+          <div className="w-full max-w-sm bg-white h-full border-l border-[#DCE3DF] flex flex-col">
+            <div className="px-5 py-4 border-b border-[#DCE3DF] flex items-center justify-between">
+              <h3 className="font-display font-bold text-sm text-[#121A16]">
+                Held / Parked Tabs ({heldTabs.length})
+              </h3>
+              <button onClick={() => setHeldDrawerOpen(false)} className="cursor-pointer p-1">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {heldTabs.length === 0 ? (
+                <p className="text-xs text-[#6D7D76] text-center py-10">
+                  No held tabs. Use &ldquo;Hold Tab&rdquo; to park an open order and serve the next guest fast.
+                </p>
+              ) : (
+                heldTabs.map((tab) => {
+                  const sum = tab.cart.reduce(
+                    (s, i) =>
+                      s + (i.item.price + i.modifiers.reduce((ms, m) => ms + m.priceDelta, 0)) * i.qty,
+                    0
+                  );
+                  return (
+                    <div key={tab.id} className="border border-[#DCE3DF] rounded-xl p-3.5 space-y-2 bg-[#F6F8F7] text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-[#121A16]">{tab.label}</p>
+                          <p className="text-[11px] text-[#6D7D76] font-mono">
+                            Held {tab.savedAt} · {tab.cart.length} item(s)
+                          </p>
+                        </div>
+                        <span className="font-mono font-bold text-[#047857]">{formatMoney(sum)}</span>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => handleResumeHeldTab(tab)}
+                          className="flex-1 py-1.5 rounded-lg bg-[#047857] text-white font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <PlayCircle className="w-3.5 h-3.5" />Resume
+                        </button>
+                        <button
+                          onClick={() => setHeldTabs((prev) => prev.filter((x) => x.id !== tab.id))}
+                          className="px-2.5 py-1.5 rounded-lg border border-[#DCE3DF] bg-white text-[#B91C1C] cursor-pointer"
+                          title="Delete held tab"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

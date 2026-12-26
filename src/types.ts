@@ -95,7 +95,9 @@ export type AppView =
   | 'hotel_kyc_register'
   | 'hotel_banquet'
   | 'hotel_qr'
-  | 'saas_admin';
+  | 'saas_admin'
+  | 'saas_pricing'
+  | 'delivery';
 
 export interface MenuItem {
   id: string;
@@ -1220,3 +1222,55 @@ export const SAAS_PLANS: SaasPlanDef[] = [
   },
 ];
 
+export interface SaasTrialRequest {
+  id: string;
+  businessName: string;
+  ownerName: string;
+  phone: string;
+  email: string;
+  city: string;
+  propertyType: 'restaurant' | 'hotel' | 'both';
+  planId: SaasPlanId;
+  billingCycle: SaasBillingCycle;
+  notes?: string;
+  status: 'pending' | 'approved' | 'dismissed';
+  convertedTenantId?: string;
+  createdAt: Date;
+}
+
+export type RiderKind = 'in_house' | 'pathao' | 'foodmandu';
+export type DispatchStatus = 'queued' | 'assigned' | 'picked_up' | 'delivered';
+
+export interface DeliveryRider {
+  id: string;
+  name: string;
+  phone: string;
+  vehicleNo: string;
+  kind: RiderKind;
+  active: boolean;
+}
+
+export interface DeliveryDispatchRecord {
+  orderId: string;
+  riderId?: string;
+  riderName?: string;
+  status: DispatchStatus;
+  etaMins?: number;
+  codAmount: number;
+  codCollected: boolean;
+  codSettled: boolean;
+  dispatchedAt?: string;
+  deliveredAt?: string;
+}
+
+export interface HeldPosTab {
+  id: string;
+  label: string;
+  fulfillment: FulfillmentType;
+  tableNumber: number;
+  customerName: string;
+  customerPan: string;
+  discountPct: number;
+  cart: CartItem[];
+  savedAt: string;
+}

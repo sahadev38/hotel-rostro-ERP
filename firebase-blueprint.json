@@ -378,6 +378,7 @@
     "/counters/{counterId}": { "schema": { "type": "object" }, "description": "Sequential fiscal year counters for invoices, credit notes, KOT, and BOT." },
     "/saasTenants/{tenantId}": { "schema": { "type": "object" }, "description": "Super-admin-only SaaS client registry, plan tiers, renewal dates, and module feature flags." },
     "/saasInvoices/{invId}": { "schema": { "type": "object" }, "description": "Super-admin-only SaaS subscription invoices with Fonepay/eSewa/Khalti/Bank payment proof tracking." },
+    "/saasTrialRequests/{reqId}": { "schema": { "type": "object" }, "description": "Public create-only SaaS free trial requests; super-admin-only read, approve, dismiss, and delete." },
     "/meta/{docId}": { "schema": { "$ref": "#/entities/MetaFlag" }, "description": "Initialization sentinel for workbook seeding." }
   }
 }

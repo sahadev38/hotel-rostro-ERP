@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { Lock, X } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { RestaurantProvider, useRestaurant } from './context/RestaurantContext';
-import { SaasProvider } from './context/SaasContext';
+import { SaasProvider, useSaas } from './context/SaasContext';
 import { HotelProvider } from './context/HotelContext';
 import { StorefrontView } from './components/StorefrontView';
 import { TableQrOrderView } from './components/TableQrOrderView';
@@ -36,6 +36,8 @@ import { HotelKycRegisterView } from './components/HotelKycRegisterView';
 import { HotelBanquetView } from './components/HotelBanquetView';
 import { HotelRoomQrView } from './components/HotelRoomQrView';
 import { SaasAdminView } from './components/SaasAdminView';
+import { SaasPricingView } from './components/SaasPricingView';
+import { DeliveryDispatchView } from './components/DeliveryDispatchView';
 import type { AppView } from './types';
 
 function ToastRegion() {
@@ -69,8 +71,49 @@ function ToastRegion() {
   );
 }
 
+function ModuleLockedNotice({
+  moduleName,
+  onNavigate,
+  isOwner,
+}: {
+  moduleName: string;
+  onNavigate: (v: AppView) => void;
+  isOwner: boolean;
+}) {
+  return (
+    <div className="max-w-lg mx-auto mt-16 bg-white border border-[#DCE3DF] rounded-2xl p-8 text-center space-y-4">
+      <div className="w-12 h-12 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] flex items-center justify-center mx-auto">
+        <Lock className="w-5 h-5" />
+      </div>
+      <h2 className="font-display text-xl font-bold text-[#121A16]">
+        {moduleName} is Disabled for This Client
+      </h2>
+      <p className="text-sm text-[#4B5B54]">
+        This module is currently turned off in the active SaaS client&apos;s plan feature flags.
+      </p>
+      <div className="flex flex-wrap justify-center gap-2 pt-2">
+        <button
+          onClick={() => onNavigate('dashboard')}
+          className="px-4 py-2 rounded-lg border border-[#DCE3DF] text-xs font-semibold text-[#121A16] hover:bg-[#F6F8F7] cursor-pointer"
+        >
+          Back to Dashboard
+        </button>
+        {isOwner && (
+          <button
+            onClick={() => onNavigate('saas_admin')}
+            className="px-4 py-2 rounded-lg bg-[#047857] text-white text-xs font-semibold hover:bg-[#065F46] cursor-pointer"
+          >
+            Enable in SaaS Panel
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function AppRouter() {
   const { authReady, isStaffAuthorized, isBootstrappedOwner } = useRestaurant();
+  const { isFeatureEnabled } = useSaas();
   const [view, setView] = useState<AppView>('storefront');
   const [tableNumber, setTableNumber] = useState(4);
   const [roomNumber, setRoomNumber] = useState('101');
@@ -117,6 +160,15 @@ function AppRouter() {
     return (
       <>
         <StorefrontView onNavigate={handleNavigate} />
+        <ToastRegion />
+      </>
+    );
+  }
+
+  if (view === 'saas_pricing') {
+    return (
+      <>
+        <SaasPricingView onNavigate={handleNavigate} />
         <ToastRegion />
       </>
     );
@@ -187,23 +239,94 @@ function AppRouter() {
         {view === 'pos' && <PosView />}
         {view === 'floor_map' && <FloorMapView />}
         {view === 'kds' && <KdsView />}
+        {view === 'delivery' && <DeliveryDispatchView />}
         {view === 'wastage' && <WastageInventoryView />}
         {view === 'staff_hr' && <StaffHrView />}
         {view === 'branches' && <BranchesView />}
-        {view === 'accounting' && <AccountingView />}
-        {view === 'qr_studio' && (
-          <QrStudioView
-            onOpenTablePreview={(n) => handleNavigate('table_qr', { tableNumber: n })}
-            onNavigate={handleNavigate}
-          />
-        )}
+        {view === 'accounting' &&
+          (isFeatureEnabled('accountingIrd') ? (
+            <AccountingView />
+          ) : (
+            <ModuleLockedNotice
+              moduleName="Accounting & IRD Reports"
+              onNavigate={handleNavigate}
+              isOwner={isBootstrappedOwner}
+            />
+          ))}
+        {view === 'qr_studio' &&
+          (isFeatureEnabled('qrOrdering') ? (
+            <QrStudioView
+              onOpenTablePreview={(n) => handleNavigate('table_qr', { tableNumber: n })}
+              onNavigate={handleNavigate}
+            />
+          ) : (
+            <ModuleLockedNotice
+              moduleName="QR Studio"
+              onNavigate={handleNavigate}
+              isOwner={isBootstrappedOwner}
+            />
+          ))}
         {view === 'alerts' && <StaffAlertsView />}
-        {view === 'hotel_frontdesk' && <HotelFrontDeskView />}
-        {view === 'hotel_housekeeping' && <HotelHousekeepingView />}
-        {view === 'hotel_night_audit' && <HotelNightAuditView />}
-        {view === 'hotel_kyc_register' && <HotelKycRegisterView />}
-        {view === 'hotel_banquet' && <HotelBanquetView />}
-        {view === 'hotel_qr' && <HotelRoomQrView />}
+        {view === 'hotel_frontdesk' &&
+          (isFeatureEnabled('hotelPms') ? (
+            <HotelFrontDeskView />
+          ) : (
+            <ModuleLockedNotice
+              moduleName="Hotel Front Desk"
+              onNavigate={handleNavigate}
+              isOwner={isBootstrappedOwner}
+            />
+          ))}
+        {view === 'hotel_housekeeping' &&
+          (isFeatureEnabled('hotelPms') ? (
+            <HotelHousekeepingView />
+          ) : (
+            <ModuleLockedNotice
+              moduleName="Hotel Housekeeping"
+              onNavigate={handleNavigate}
+              isOwner={isBootstrappedOwner}
+            />
+          ))}
+        {view === 'hotel_night_audit' &&
+          (isFeatureEnabled('hotelPms') ? (
+            <HotelNightAuditView />
+          ) : (
+            <ModuleLockedNotice
+              moduleName="Hotel Night Audit"
+              onNavigate={handleNavigate}
+              isOwner={isBootstrappedOwner}
+            />
+          ))}
+        {view === 'hotel_kyc_register' &&
+          (isFeatureEnabled('hotelPms') ? (
+            <HotelKycRegisterView />
+          ) : (
+            <ModuleLockedNotice
+              moduleName="Hotel KYC Register"
+              onNavigate={handleNavigate}
+              isOwner={isBootstrappedOwner}
+            />
+          ))}
+        {view === 'hotel_banquet' &&
+          (isFeatureEnabled('hotelPms') && isFeatureEnabled('banquetEvents') ? (
+            <HotelBanquetView />
+          ) : (
+            <ModuleLockedNotice
+              moduleName="Banquet & BEO Events"
+              onNavigate={handleNavigate}
+              isOwner={isBootstrappedOwner}
+            />
+          ))}
+        {view === 'hotel_qr' &&
+          (isFeatureEnabled('hotelPms') && isFeatureEnabled('qrOrdering') ? (
+            <HotelRoomQrView />
+          ) : (
+            <ModuleLockedNotice
+              moduleName="Hotel Room QR"
+              onNavigate={handleNavigate}
+              isOwner={isBootstrappedOwner}
+            />
+          ))}
         {view === 'saas_admin' &&
           (isBootstrappedOwner ? (
             <SaasAdminView />

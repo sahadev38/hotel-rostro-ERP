@@ -519,9 +519,10 @@ export function StorefrontView({ onNavigate }: StorefrontViewProps) {
               {frontpage.instagramHandle ? ` · ${frontpage.instagramHandle}` : ''}
             </p>
           </div>
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center justify-center gap-5">
             <button onClick={() => onNavigate('track')} className="hover:text-[#047857] cursor-pointer">Track Order</button>
             <button onClick={() => onNavigate('table_qr', { tableNumber: 4 })} className="hover:text-[#047857] cursor-pointer">Table QR</button>
+            <button onClick={() => onNavigate('saas_pricing')} className="hover:text-[#047857] font-semibold text-[#047857] cursor-pointer">SaaS Pricing</button>
             <button onClick={() => onNavigate('dashboard')} className="hover:text-[#047857] cursor-pointer">Operations Login</button>
           </div>
         </div>

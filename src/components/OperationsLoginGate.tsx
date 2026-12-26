@@ -149,7 +149,12 @@ export function OperationsLoginGate({ onBackToStorefront }: OperationsLoginGateP
 
         <div className="relative z-10 text-xs text-[#A7F3D0] flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-white/15">
           <span>{settings.address}</span>
-          <span>{settings.hours}</span>
+          <button
+            onClick={() => onBackToStorefront('saas_pricing')}
+            className="text-white underline underline-offset-4 font-semibold hover:text-[#6EE7B7] cursor-pointer"
+          >
+            Start 14-Day Free Trial (NPR Pricing)
+          </button>
         </div>
       </div>
 

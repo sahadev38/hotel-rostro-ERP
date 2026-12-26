@@ -17,6 +17,7 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  updateDoc,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { useRestaurant } from './RestaurantContext';
@@ -29,6 +30,7 @@ import {
   type SaasPlanId,
   type SaasTenant,
   type SaasTenantStatus,
+  type SaasTrialRequest,
 } from '../types';
 import { STARTER_SAAS_INVOICES, STARTER_SAAS_TENANTS } from '../data/starterSaas';
 import { addDaysIso, todayIsoAd } from '../utils/hotel';
@@ -100,9 +102,22 @@ export interface SaveInvoiceInput {
   paidAt?: string;
 }
 
+export interface SubmitTrialRequestInput {
+  businessName: string;
+  ownerName: string;
+  phone: string;
+  email: string;
+  city: string;
+  propertyType: 'restaurant' | 'hotel' | 'both';
+  planId: SaasPlanId;
+  billingCycle: SaasBillingCycle;
+  notes?: string;
+}
+
 interface SaasContextValue {
   tenants: SaasTenant[];
   invoices: SaasInvoice[];
+  trialRequests: SaasTrialRequest[];
   usingStarterSaas: boolean;
   loadingSaas: boolean;
   activeTenantId: string | null;
@@ -122,6 +137,9 @@ interface SaasContextValue {
     opts: { paymentMethod: SaasPaymentMethod; paymentRef?: string; paymentProofNote?: string }
   ) => Promise<void>;
   deleteInvoice: (invoiceId: string) => Promise<void>;
+  submitTrialRequest: (input: SubmitTrialRequestInput) => Promise<{ ok: boolean; id?: string; error?: string }>;
+  approveTrialRequest: (req: SaasTrialRequest) => Promise<void>;
+  dismissTrialRequest: (req: SaasTrialRequest) => Promise<void>;
   seedStarterSaasData: () => Promise<void>;
   isFeatureEnabled: (feature: keyof SaasFeatureFlags) => boolean;
 }
@@ -133,6 +151,7 @@ export function SaasProvider({ children }: { children: ReactNode }) {
 
   const [cloudTenants, setCloudTenants] = useState<SaasTenant[]>([]);
   const [cloudInvoices, setCloudInvoices] = useState<SaasInvoice[]>([]);
+  const [cloudTrialRequests, setCloudTrialRequests] = useState<SaasTrialRequest[]>([]);
   const [loadedTenants, setLoadedTenants] = useState(false);
   const [loadedInvoices, setLoadedInvoices] = useState(false);
 
@@ -149,6 +168,7 @@ export function SaasProvider({ children }: { children: ReactNode }) {
     if (!isBootstrappedOwner) {
       setCloudTenants([]);
       setCloudInvoices([]);
+      setCloudTrialRequests([]);
       setLoadedTenants(false);
       setLoadedInvoices(false);
       return;
@@ -269,9 +289,50 @@ export function SaasProvider({ children }: { children: ReactNode }) {
       }
     );
 
+    const unsubTrials = onSnapshot(
+      query(collection(db, 'saasTrialRequests'), limit(100)),
+      (snap) => {
+        const rows: SaasTrialRequest[] = snap.docs.map((d) => {
+          const data = d.data();
+          const plan = SAAS_PLANS.find((p) => p.id === data.planId) || SAAS_PLANS[1];
+          return {
+            id: d.id,
+            businessName: String(data.businessName || ''),
+            ownerName: String(data.ownerName || ''),
+            phone: String(data.phone || ''),
+            email: String(data.email || ''),
+            city: String(data.city || 'Kathmandu'),
+            propertyType:
+              data.propertyType === 'restaurant' || data.propertyType === 'hotel'
+                ? data.propertyType
+                : 'both',
+            planId: plan.id,
+            billingCycle: data.billingCycle === 'annual' ? 'annual' : 'monthly',
+            notes: data.notes ? String(data.notes) : undefined,
+            status:
+              data.status === 'approved' || data.status === 'dismissed'
+                ? data.status
+                : 'pending',
+            convertedTenantId: data.convertedTenantId ? String(data.convertedTenantId) : undefined,
+            createdAt: toDate(data.createdAt),
+          };
+        });
+        rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        setCloudTrialRequests(rows);
+      },
+      (err) => {
+        try {
+          handleFirestoreError(err, OperationType.LIST, 'saasTrialRequests');
+        } catch {
+          // Logged in handleFirestoreError
+        }
+      }
+    );
+
     return () => {
       unsubTenants();
       unsubInvoices();
+      unsubTrials();
     };
   }, [isBootstrappedOwner]);
 
@@ -518,8 +579,108 @@ export function SaasProvider({ children }: { children: ReactNode }) {
     [isBootstrappedOwner, ensureSeededBeforeMutate, notify]
   );
 
+  const submitTrialRequest = useCallback(
+    async (
+      input: SubmitTrialRequestInput
+    ): Promise<{ ok: boolean; id?: string; error?: string }> => {
+      const reqId = sanitizeId(`TRQ_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`, 'TRQ');
+      const businessName = input.businessName.trim().slice(0, 100);
+      const ownerName = input.ownerName.trim().slice(0, 80);
+      const phone = input.phone.trim().slice(0, 32);
+      const email = input.email.trim().slice(0, 120);
+      const city = input.city.trim().slice(0, 60);
+      const notes = (input.notes || '').trim().slice(0, 400);
+
+      if (businessName.length < 2 || ownerName.length < 2 || phone.length < 6 || email.length < 3 || city.length < 2) {
+        return { ok: false, error: 'Please complete all required business and contact fields.' };
+      }
+
+      try {
+        await setDoc(doc(db, 'saasTrialRequests', reqId), {
+          businessName,
+          ownerName,
+          phone,
+          email,
+          city,
+          propertyType: input.propertyType,
+          planId: input.planId,
+          billingCycle: input.billingCycle,
+          ...(notes ? { notes } : {}),
+          status: 'pending',
+          createdAt: serverTimestamp(),
+        });
+        notify('Trial request submitted! Our team will activate your workspace shortly.');
+        return { ok: true, id: reqId };
+      } catch (err) {
+        try {
+          handleFirestoreError(err, OperationType.CREATE, `saasTrialRequests/${reqId}`);
+        } catch {
+          // Swallow so public visitor sees friendly message
+        }
+        return { ok: false, error: 'Could not submit request right now. Please try again.' };
+      }
+    },
+    [notify]
+  );
+
+  const approveTrialRequest = useCallback(
+    async (req: SaasTrialRequest) => {
+      if (!isBootstrappedOwner) return;
+      const plan = SAAS_PLANS.find((p) => p.id === req.planId) || SAAS_PLANS[1];
+      const tenantId = sanitizeId(`${slugify(req.businessName)}-${Date.now().toString(36).slice(-4)}`, 'TEN');
+      const today = todayIsoAd();
+      const trialEnd = addDaysIso(today, 14);
+      await saveTenant({
+        id: tenantId,
+        businessName: req.businessName,
+        ownerName: req.ownerName,
+        ownerEmail: req.email,
+        phone: req.phone,
+        city: req.city,
+        propertyType: req.propertyType,
+        planId: plan.id,
+        billingCycle: req.billingCycle,
+        monthlyPriceNpr: plan.monthlyPriceNpr,
+        status: 'trial',
+        trialEndsAt: trialEnd,
+        renewalDate: trialEnd,
+        maxBranches: plan.maxBranches,
+        maxStaff: plan.maxStaff,
+        maxRooms: req.propertyType === 'restaurant' ? 0 : plan.maxRooms,
+        features: { ...plan.features },
+        notes: req.notes || 'Created from public 14-day trial request.',
+      });
+      try {
+        await updateDoc(doc(db, 'saasTrialRequests', req.id), {
+          status: 'approved',
+          convertedTenantId: tenantId,
+        });
+        notify(`Approved ${req.businessName} — 14-day trial tenant created`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `saasTrialRequests/${req.id}`);
+      }
+    },
+    [isBootstrappedOwner, saveTenant, notify]
+  );
+
+  const dismissTrialRequest = useCallback(
+    async (req: SaasTrialRequest) => {
+      if (!isBootstrappedOwner) return;
+      try {
+        await updateDoc(doc(db, 'saasTrialRequests', req.id), {
+          status: 'dismissed',
+        });
+        notify(`Dismissed trial request from ${req.businessName}`, 'amber');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `saasTrialRequests/${req.id}`);
+      }
+    },
+    [isBootstrappedOwner, notify]
+  );
+
   const isFeatureEnabled = useCallback(
     (feature: keyof SaasFeatureFlags) => {
+      if (feature === 'onlineStorefront') return true;
       if (!activeTenant) return true;
       return Boolean(activeTenant.features[feature]);
     },
@@ -529,6 +690,7 @@ export function SaasProvider({ children }: { children: ReactNode }) {
   const value: SaasContextValue = {
     tenants,
     invoices,
+    trialRequests: cloudTrialRequests,
     usingStarterSaas,
     loadingSaas: isBootstrappedOwner && (!loadedTenants || !loadedInvoices),
     activeTenantId,
@@ -541,6 +703,9 @@ export function SaasProvider({ children }: { children: ReactNode }) {
     saveInvoice,
     markInvoicePaid,
     deleteInvoice,
+    submitTrialRequest,
+    approveTrialRequest,
+    dismissTrialRequest,
     seedStarterSaasData,
     isFeatureEnabled,
   };

@@ -41,7 +41,7 @@ import {
 import { addDaysIso, todayIsoAd } from '../utils/hotel';
 import { adToBs, formatNepaliNumber } from '../utils/nepal';
 
-type SaasTab = 'overview' | 'tenants' | 'features' | 'billing' | 'plans';
+type SaasTab = 'overview' | 'tenants' | 'trials' | 'features' | 'billing' | 'plans';
 
 const STATUS_STYLE: Record<SaasTenantStatus, string> = {
   active: 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]',
@@ -111,6 +111,7 @@ export function SaasAdminView() {
   const {
     tenants,
     invoices,
+    trialRequests,
     usingStarterSaas,
     activeTenantId,
     activeTenant,
@@ -122,8 +123,11 @@ export function SaasAdminView() {
     saveInvoice,
     markInvoicePaid,
     deleteInvoice,
+    approveTrialRequest,
+    dismissTrialRequest,
     seedStarterSaasData,
   } = useSaas();
+  const pendingTrialCount = trialRequests.filter((r) => r.status === 'pending').length;
 
   const [tab, setTab] = useState<SaasTab>('overview');
   const [search, setSearch] = useState('');
@@ -503,6 +507,7 @@ export function SaasAdminView() {
           [
             ['overview', 'MRR & Analytics', LayoutDashboard],
             ['tenants', `Clients (${tenants.length})`, Building2],
+            ['trials', `Trial Requests${pendingTrialCount > 0 ? ` (${pendingTrialCount})` : ''}`, MessageCircle],
             ['features', 'Feature Toggles', ToggleRight],
             ['billing', `Invoices (${invoices.length})`, CreditCard],
             ['plans', 'Plans & Pricing', Layers],
@@ -1134,6 +1139,111 @@ export function SaasAdminView() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* TAB: TRIAL REQUESTS (FROM PUBLIC PRICING PAGE) */}
+      {tab === 'trials' && (
+        <div className="bg-white border border-[#DCE3DF] rounded-xl overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#DCE3DF] bg-[#EFF4F1] flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-sm font-bold text-[#121A16]">
+                Incoming 14-Day Free Trial Requests
+              </h3>
+              <p className="text-[11px] text-[#6D7D76]">
+                Live submissions from your public SaaS Pricing page. Approve to auto-create a 14-day trial tenant.
+              </p>
+            </div>
+            <span className="font-mono text-xs font-semibold text-[#047857]">
+              {pendingTrialCount} pending · {trialRequests.length} total
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs border-collapse">
+              <thead className="bg-[#F6F8F7] text-[#4B5B54]">
+                <tr>
+                  <th className="px-4 py-2.5 text-left border-b border-[#DCE3DF]">Business / City</th>
+                  <th className="px-4 py-2.5 text-left border-b border-[#DCE3DF]">Owner / Contact</th>
+                  <th className="px-4 py-2.5 text-left border-b border-[#DCE3DF]">Plan / Cycle</th>
+                  <th className="px-4 py-2.5 text-left border-b border-[#DCE3DF]">Notes</th>
+                  <th className="px-4 py-2.5 text-left border-b border-[#DCE3DF]">Status</th>
+                  <th className="px-4 py-2.5 text-right border-b border-[#DCE3DF]">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {trialRequests.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-[#6D7D76]">
+                      No trial requests submitted yet. Share your public SaaS Pricing page from the storefront footer.
+                    </td>
+                  </tr>
+                ) : (
+                  trialRequests.map((req) => (
+                    <tr key={req.id} className="border-b last:border-b-0 border-[#DCE3DF] hover:bg-[#F6F8F7]">
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-[#121A16]">{req.businessName}</p>
+                        <p className="text-[11px] text-[#6D7D76]">{req.city} · {req.propertyType}</p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-medium text-[#121A16]">{req.ownerName}</p>
+                        <p className="text-[11px] font-mono text-[#4B5B54]">{req.phone} · {req.email}</p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-[#047857] capitalize">{req.planId.replace('_', ' ')}</p>
+                        <p className="text-[11px] text-[#6D7D76] capitalize">{req.billingCycle}</p>
+                      </td>
+                      <td className="px-4 py-3 text-[#4B5B54] max-w-[200px] truncate">{req.notes || '—'}</td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${
+                            req.status === 'approved'
+                              ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
+                              : req.status === 'dismissed'
+                                ? 'bg-[#F3F4F6] border-[#D1D5DB] text-[#4B5563]'
+                                : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]'
+                          }`}
+                        >
+                          {req.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <a
+                            href={buildWaLink(
+                              req.phone,
+                              `Namaste ${req.ownerName}! Thank you for requesting a 14-day free trial for ${req.businessName} on ${req.planId.replace('_', ' ')}. When can we schedule your 10-minute setup?`
+                            )}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="p-1.5 rounded border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857] hover:bg-[#047857] hover:text-white"
+                            title="WhatsApp lead"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                          </a>
+                          {req.status === 'pending' && (
+                            <>
+                              <button
+                                onClick={() => void approveTrialRequest(req)}
+                                className="px-2.5 py-1.5 rounded bg-[#047857] text-white text-[11px] font-semibold hover:bg-[#065F46] cursor-pointer"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                onClick={() => void dismissTrialRequest(req)}
+                                className="px-2 py-1.5 rounded border border-[#DCE3DF] text-[#6D7D76] hover:bg-[#FEF2F2] hover:text-[#B91C1C] text-[11px] cursor-pointer"
+                              >
+                                Dismiss
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

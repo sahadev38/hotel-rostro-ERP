@@ -1119,5 +1119,35 @@ service cloud.firestore {
         (!('createdAt' in incoming()) || incoming().createdAt is timestamp);
       allow delete: if isValidId(invId) && isBootstrappedAdmin();
     }
+
+    match /saasTrialRequests/{reqId} {
+      allow get, list: if isBootstrappedAdmin();
+      allow create: if isValidId(reqId) &&
+        incoming().keys().hasAll([
+          'businessName', 'ownerName', 'phone', 'email', 'city',
+          'propertyType', 'planId', 'billingCycle', 'status', 'createdAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'businessName', 'ownerName', 'phone', 'email', 'city',
+          'propertyType', 'planId', 'billingCycle', 'notes', 'status',
+          'convertedTenantId', 'createdAt'
+        ]) &&
+        incoming().businessName is string && incoming().businessName.size() >= 2 && incoming().businessName.size() <= 100 &&
+        incoming().ownerName is string && incoming().ownerName.size() >= 2 && incoming().ownerName.size() <= 80 &&
+        incoming().phone is string && incoming().phone.size() >= 6 && incoming().phone.size() <= 32 &&
+        incoming().email is string && incoming().email.size() >= 3 && incoming().email.size() <= 120 &&
+        incoming().city is string && incoming().city.size() >= 2 && incoming().city.size() <= 60 &&
+        incoming().propertyType in ['restaurant', 'hotel', 'both'] &&
+        incoming().planId in ['trial', 'starter_cafe', 'pro_restaurant', 'hotel_suite', 'enterprise'] &&
+        incoming().billingCycle in ['monthly', 'annual'] &&
+        isOptionalString(incoming(), 'notes', 400) &&
+        isOptionalString(incoming(), 'convertedTenantId', 128) &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(reqId) && isBootstrappedAdmin() &&
+        incoming().status in ['pending', 'approved', 'dismissed'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'convertedTenantId']);
+      allow delete: if isValidId(reqId) && isBootstrappedAdmin();
+    }
   }
 }

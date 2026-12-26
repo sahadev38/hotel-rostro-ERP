@@ -45,6 +45,8 @@ const DICT = {
   hotel_banquet: { en: 'Banquet & Halls', ne: 'ब्याङ्क्वेट र हल' },
   hotel_qr: { en: 'Room QR & Wi-Fi', ne: 'कोठा क्यूआर र वाई-फाई' },
   saas_admin: { en: 'SaaS Control Panel', ne: 'SaaS नियन्त्रण प्यानल' },
+  saas_pricing: { en: 'SaaS Pricing & Trial', ne: 'SaaS मूल्य र ट्रायल' },
+  delivery: { en: 'Delivery & Riders', ne: 'डेलिभरी र राइडर' },
 } as const;
 
 export type I18nKey = keyof typeof DICT;
