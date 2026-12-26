@@ -111,13 +111,22 @@ export function SaasPricingView({ onNavigate }: SaasPricingViewProps) {
             </div>
           </div>
 
-          <button
-            onClick={() => onNavigate('dashboard')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#047857] text-white text-xs font-semibold hover:bg-[#065F46] cursor-pointer"
-          >
-            <Lock className="w-3.5 h-3.5" />
-            Operations Login
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => onNavigate('saas_admin')}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857] text-xs font-semibold hover:bg-[#047857] hover:text-white cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              SaaS Owner Login
+            </button>
+            <button
+              onClick={() => onNavigate('dashboard')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#047857] text-white text-xs font-semibold hover:bg-[#065F46] cursor-pointer"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              Operations Login
+            </button>
+          </div>
         </div>
       </header>
 

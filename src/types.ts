@@ -97,7 +97,9 @@ export type AppView =
   | 'hotel_qr'
   | 'saas_admin'
   | 'saas_pricing'
-  | 'delivery';
+  | 'delivery'
+  | 'public_display'
+  | 'kiosk';
 
 export interface MenuItem {
   id: string;

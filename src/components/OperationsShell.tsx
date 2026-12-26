@@ -26,8 +26,10 @@ import {
   ShoppingCart,
   Sparkles,
   Store,
+  TabletSmartphone,
   Trash2,
   Truck,
+  Tv,
   UserCheck,
   Users,
   Volume2,
@@ -87,6 +89,8 @@ const NAV_GROUPS: Array<{ title: string; hotelOnly?: boolean; ownerOnly?: boolea
       { id: 'kds', labelKey: 'kds', icon: ChefHat, roles: ['admin', 'manager', 'kitchen', 'server', 'front_desk'] },
       { id: 'delivery', labelKey: 'delivery', icon: Bike, roles: ['admin', 'manager', 'server', 'front_desk'] },
       { id: 'qr_studio', labelKey: 'qr_studio', icon: QrCode, roles: ['admin', 'manager', 'server'] },
+      { id: 'public_display', labelKey: 'public_display', icon: Tv, roles: ['admin', 'manager', 'server', 'front_desk'] },
+      { id: 'kiosk', labelKey: 'kiosk', icon: TabletSmartphone, roles: ['admin', 'manager', 'server', 'front_desk'] },
       { id: 'alerts', labelKey: 'alerts', icon: Bell, roles: ['admin', 'manager', 'server', 'kitchen', 'front_desk', 'housekeeping'] },
     ],
   },
@@ -235,6 +239,11 @@ export function OperationsShell({ activeView, onNavigate, children }: Operations
             {effectiveRole} Access
           </p>
         </div>
+        {!isBootstrappedOwner && (
+          <p className="text-[11px] text-[#6D7D76] leading-snug">
+            SaaS Panel: sign out &amp; use Owner Google login.
+          </p>
+        )}
         <button
           onClick={() => void signOut()}
           className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg border border-[#DCE3DF] text-xs font-medium text-[#4B5B54] hover:bg-[#F6F8F7] hover:text-[#121A16] cursor-pointer"

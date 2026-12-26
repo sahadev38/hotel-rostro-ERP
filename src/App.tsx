@@ -38,6 +38,9 @@ import { HotelRoomQrView } from './components/HotelRoomQrView';
 import { SaasAdminView } from './components/SaasAdminView';
 import { SaasPricingView } from './components/SaasPricingView';
 import { DeliveryDispatchView } from './components/DeliveryDispatchView';
+import { PublicDisplayView } from './components/PublicDisplayView';
+import { KioskView } from './components/KioskView';
+import { broadcastDisplayMessage } from './utils/displayStore';
 import type { AppView } from './types';
 
 function ToastRegion() {
@@ -112,7 +115,7 @@ function ModuleLockedNotice({
 }
 
 function AppRouter() {
-  const { authReady, isStaffAuthorized, isBootstrappedOwner } = useRestaurant();
+  const { authReady, isStaffAuthorized, isBootstrappedOwner, orders } = useRestaurant();
   const { isFeatureEnabled } = useSaas();
   const [view, setView] = useState<AppView>('storefront');
   const [tableNumber, setTableNumber] = useState(4);
@@ -142,8 +145,31 @@ function AppRouter() {
       setView('track');
     } else if (mode === 'ops') {
       setView('dashboard');
+    } else if (mode === 'saas') {
+      setView('saas_admin');
+    } else if (mode === 'display') {
+      setView('public_display');
+    } else if (mode === 'kiosk') {
+      setView('kiosk');
     }
   }, []);
+
+  // Broadcast live PII-free order status snapshots to any open Public Display TV tab on this device
+  useEffect(() => {
+    if (!isStaffAuthorized || orders.length === 0) return;
+    broadcastDisplayMessage({
+      type: 'orders',
+      orders: orders.slice(0, 40).map((o) => ({
+        id: o.id,
+        orderNumber: o.orderNumber,
+        fulfillment: o.fulfillment,
+        tableNumber: o.tableNumber,
+        itemCount: o.items.reduce((s, i) => s + i.qty, 0),
+        status: o.status,
+        updatedAtMs: o.updatedAt?.getTime?.() || Date.now(),
+      })),
+    });
+  }, [isStaffAuthorized, orders]);
 
   const handleNavigate = (
     next: AppView,
@@ -209,6 +235,24 @@ function AppRouter() {
     return (
       <>
         <FeedbackView orderNumber={feedbackOrderNumber} onNavigate={handleNavigate} />
+        <ToastRegion />
+      </>
+    );
+  }
+
+  if (view === 'public_display') {
+    return (
+      <>
+        <PublicDisplayView onNavigate={handleNavigate} />
+        <ToastRegion />
+      </>
+    );
+  }
+
+  if (view === 'kiosk') {
+    return (
+      <>
+        <KioskView onNavigate={handleNavigate} />
         <ToastRegion />
       </>
     );

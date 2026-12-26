@@ -465,25 +465,29 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
         setAuthChecking(true);
         const emailLower = (nextUser.email || '').toLowerCase();
         try {
-          const [staffSnap, adminSnap, inviteSnap] = await Promise.all([
+          const [staffRes, adminRes, inviteRes] = await Promise.allSettled([
             getDoc(doc(db, 'staff', nextUser.uid)),
             getDoc(doc(db, 'admins', nextUser.uid)),
             nextUser.emailVerified && emailLower
               ? getDoc(doc(db, 'staffInvites', emailLower))
               : Promise.resolve(null),
           ]);
-          const staffActive = staffSnap.exists() && staffSnap.data().active === true;
+          const staffSnap = staffRes.status === 'fulfilled' ? staffRes.value : null;
+          const adminSnap = adminRes.status === 'fulfilled' ? adminRes.value : null;
+          const inviteSnap = inviteRes.status === 'fulfilled' ? inviteRes.value : null;
+
+          const staffActive = Boolean(staffSnap?.exists() && staffSnap.data().active === true);
           const inviteActive = Boolean(
             nextUser.emailVerified && inviteSnap && inviteSnap.exists() && inviteSnap.data()?.active === true
           );
-          const resolvedRole: StaffRole | null = staffActive
+          const resolvedRole: StaffRole | null = staffActive && staffSnap
             ? ((staffSnap.data()?.role as StaffRole) ?? null)
             : inviteActive && inviteSnap?.exists()
               ? ((inviteSnap.data()?.role as StaffRole) ?? null)
               : null;
           setIsStaffDoc(staffActive || inviteActive);
           setStaffRoleDoc(resolvedRole);
-          setIsAdminDoc(adminSnap.exists());
+          setIsAdminDoc(Boolean(adminSnap?.exists()));
         } catch (err) {
           console.error('Staff authorization check failed:', err);
           setIsStaffDoc(false);
@@ -504,7 +508,8 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
   }, []);
 
   const isBootstrappedOwner = useMemo(() => {
-    return Boolean(user?.emailVerified && user.email === ADMIN_EMAIL);
+    const email = (user?.email || '').trim().toLowerCase();
+    return Boolean(user?.emailVerified && email === ADMIN_EMAIL.toLowerCase());
   }, [user]);
 
   const isAdmin = useMemo(() => {
@@ -1401,13 +1406,13 @@ export function RestaurantProvider({ children }: { children: React.ReactNode }) 
       const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code: unknown }).code) : undefined;
       let error = err instanceof Error ? err.message : 'Google sign-in failed.';
       if (code === 'auth/popup-blocked') {
-        error = 'Popup was blocked by your browser. Allow popups or open the app in a new tab.';
-      } else if (code === 'auth/popup-closed-by-user') {
-        error = 'Google sign-in popup was closed before finishing.';
+        error = 'Popup was blocked by your browser. Click "Open App in New Tab" below to sign in with Google.';
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        error = 'Google sign-in popup was closed or interrupted. Try again or open the app in a new tab.';
       } else if (code === 'auth/unauthorized-domain') {
-        error = 'This domain is not authorized in Firebase Authentication Settings → Authorized domains.';
+        error = 'This domain is not authorized in Firebase Console → Authentication → Settings → Authorized domains.';
       } else if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
-        error = 'Google sign-in is not enabled yet in Firebase Console.';
+        error = 'Google sign-in is not enabled yet in Firebase Console → Authentication → Sign-in method.';
       } else if (code === 'auth/network-request-failed') {
         error = 'Network error. Check your internet connection.';
       }

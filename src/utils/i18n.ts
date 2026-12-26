@@ -47,6 +47,8 @@ const DICT = {
   saas_admin: { en: 'SaaS Control Panel', ne: 'SaaS नियन्त्रण प्यानल' },
   saas_pricing: { en: 'SaaS Pricing & Trial', ne: 'SaaS मूल्य र ट्रायल' },
   delivery: { en: 'Delivery & Riders', ne: 'डेलिभरी र राइडर' },
+  public_display: { en: 'Public TV Display', ne: 'टिभी डिस्प्ले' },
+  kiosk: { en: 'Self-Order Kiosk', ne: 'सेल्फ-अर्डर किओस्क' },
 } as const;
 
 export type I18nKey = keyof typeof DICT;
