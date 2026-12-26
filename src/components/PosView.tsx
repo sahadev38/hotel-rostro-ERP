@@ -7,6 +7,7 @@ import {
   CreditCard,
   LayoutGrid,
   List,
+  Maximize2,
   MessageCircle,
   Minus,
   PauseCircle,
@@ -29,6 +30,8 @@ import { CustomizeItemModal } from './CustomizeItemModal';
 import { ManagerPinModal } from './ManagerPinModal';
 import { LoyaltyLookupWidget, type LoyaltySelection } from './LoyaltyLookupWidget';
 import { PosBillSplitterModal } from './PosBillSplitterModal';
+import { StaffPinSwitcher } from './StaffPinSwitcher';
+import { broadcastCustomerScreen } from '../utils/displayCloudSync';
 import { buildWhatsAppBillUrl } from '../utils/whatsapp';
 import { computeLoyaltyDiscountAmount } from '../utils/loyalty';
 import { t, type UiLang } from '../utils/i18n';
@@ -268,6 +271,65 @@ export function PosView() {
     settings.taxRegMode !== 'pan' &&
     invoiceType === 'abbreviated_tax_invoice' &&
     totals.total > NEPAL_FISCAL_LIMITS.ABBREVIATED_TAX_INVOICE_LIMIT;
+
+  // Broadcast live cart, VAT, discount, total, and dynamic Fonepay QR to Customer-Facing Second Screen
+  useEffect(() => {
+    const mode: 'idle' | 'cart' | 'payment' | 'thankyou' = walletTarget
+      ? 'payment'
+      : receiptOrder && cart.length === 0
+        ? 'thankyou'
+        : cart.length > 0
+          ? 'cart'
+          : 'idle';
+
+    broadcastCustomerScreen({
+      restaurantName: settings.restaurantName,
+      currencySymbol: settings.currencySymbol,
+      mode,
+      fulfillment,
+      tableNumber: fulfillment === 'dine_in' ? tableNumber : undefined,
+      lines: cart.map((c) => {
+        const modSum = c.modifiers.reduce((s, m) => s + m.priceDelta, 0);
+        const unitPrice = Number((c.item.price + modSum).toFixed(2));
+        return {
+          cartKey: c.cartKey,
+          name: c.item.name,
+          nameNp: c.item.nameNp,
+          qty: c.qty,
+          unitPrice,
+          lineTotal: Number((unitPrice * c.qty).toFixed(2)),
+          modifiersLabel: c.modifiers.length > 0 ? c.modifiers.map((m) => m.name).join(', ') : undefined,
+        };
+      }),
+      subtotal,
+      discount: discountAmt,
+      serviceCharge: totals.serviceCharge,
+      tax: totals.vatAmount,
+      tip: tipAmt,
+      total: walletTarget ? walletTarget.total : totals.total,
+      paymentMethod: walletTarget?.method,
+      qrPayload: settings.fonepayQrData || `FONEPAY:${settings.restaurantName}:${settings.taxId || ''}`,
+      esewaId: settings.esewaId,
+      khaltiId: settings.khaltiId,
+      bankAccountInfo: settings.bankAccountInfo,
+      fonepayLabel: settings.fonepayLabel,
+      lastOrderNumber: receiptOrder?.orderNumber,
+      updatedAtMs: Date.now(),
+    });
+  }, [
+    cart,
+    walletTarget,
+    receiptOrder,
+    fulfillment,
+    tableNumber,
+    subtotal,
+    discountAmt,
+    totals.serviceCharge,
+    totals.vatAmount,
+    totals.total,
+    tipAmt,
+    settings,
+  ]);
 
   const selectedCustomer = useMemo(
     () => customers.find((c) => c.id === selectedCustomerId) || null,
@@ -588,16 +650,36 @@ export function PosView() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="font-display text-2xl font-bold text-[#121A16]">POS Register</h2>
-        <p className="text-sm text-[#4B5B54]">
-          {settings.taxRegMode === 'pan'
-            ? 'PAN-Only mode (0% VAT)'
-            : settings.taxInclusive
-              ? '13% VAT Inclusive pricing'
-              : '13% VAT Exclusive pricing'}{' '}
-          · Fonepay / eSewa / Khalti QR · Khata credit · KOT/BOT thermal slips.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-2xl font-bold text-[#121A16]">POS Register</h2>
+          <p className="text-sm text-[#4B5B54]">
+            {settings.taxRegMode === 'pan'
+              ? 'PAN-Only mode (0% VAT)'
+              : settings.taxInclusive
+                ? '13% VAT Inclusive pricing'
+                : '13% VAT Exclusive pricing'}{' '}
+            · Fonepay / eSewa / Khalti QR · Khata credit · KOT/BOT thermal slips.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <StaffPinSwitcher
+            contextLabel="POS"
+            onSwitch={(op) => {
+              notify(`Switched active POS operator to ${op.name}`);
+              void logAuditEvent?.('PIN_OPERATOR_SWITCH', `POS operator switched to ${op.name} (${op.role})`);
+            }}
+          />
+          <a
+            href={`${window.location.origin}${window.location.pathname}?mode=customer_screen`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857] text-xs font-semibold hover:bg-[#047857] hover:text-white whitespace-nowrap"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+            Customer Screen
+          </a>
+        </div>
       </div>
 
       <div className="grid lg:grid-cols-12 gap-6 items-start">

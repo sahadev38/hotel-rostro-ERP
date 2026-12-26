@@ -40,7 +40,9 @@ import { SaasPricingView } from './components/SaasPricingView';
 import { DeliveryDispatchView } from './components/DeliveryDispatchView';
 import { PublicDisplayView } from './components/PublicDisplayView';
 import { KioskView } from './components/KioskView';
+import { CustomerDisplayView } from './components/CustomerDisplayView';
 import { broadcastDisplayMessage } from './utils/displayStore';
+import { loadHostPairCode, publishTvPairingTokens } from './utils/displayCloudSync';
 import type { AppView } from './types';
 
 function ToastRegion() {
@@ -115,7 +117,7 @@ function ModuleLockedNotice({
 }
 
 function AppRouter() {
-  const { authReady, isStaffAuthorized, isBootstrappedOwner, orders } = useRestaurant();
+  const { authReady, isStaffAuthorized, isBootstrappedOwner, orders, settings } = useRestaurant();
   const { isFeatureEnabled } = useSaas();
   const [view, setView] = useState<AppView>('storefront');
   const [tableNumber, setTableNumber] = useState(4);
@@ -151,25 +153,32 @@ function AppRouter() {
       setView('public_display');
     } else if (mode === 'kiosk') {
       setView('kiosk');
+    } else if (mode === 'customer_screen') {
+      setView('customer_screen');
     }
   }, []);
 
-  // Broadcast live PII-free order status snapshots to any open Public Display TV tab on this device
+  // Broadcast live PII-free order status snapshots to any open Public Display TV tab AND paired Smart TV code
   useEffect(() => {
     if (!isStaffAuthorized || orders.length === 0) return;
-    broadcastDisplayMessage({
-      type: 'orders',
-      orders: orders.slice(0, 40).map((o) => ({
-        id: o.id,
-        orderNumber: o.orderNumber,
-        fulfillment: o.fulfillment,
-        tableNumber: o.tableNumber,
-        itemCount: o.items.reduce((s, i) => s + i.qty, 0),
-        status: o.status,
-        updatedAtMs: o.updatedAt?.getTime?.() || Date.now(),
-      })),
-    });
-  }, [isStaffAuthorized, orders]);
+    const summary = orders.slice(0, 40).map((o) => ({
+      id: o.id,
+      orderNumber: o.orderNumber,
+      fulfillment: o.fulfillment,
+      tableNumber: o.tableNumber,
+      itemCount: o.items.reduce((s, i) => s + i.qty, 0),
+      status: o.status,
+      updatedAtMs: o.updatedAt?.getTime?.() || Date.now(),
+    }));
+    broadcastDisplayMessage({ type: 'orders', orders: summary });
+
+    const pairCode = loadHostPairCode();
+    if (!pairCode) return;
+    const timer = window.setTimeout(() => {
+      void publishTvPairingTokens(pairCode, settings.restaurantName, summary);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [isStaffAuthorized, orders, settings.restaurantName]);
 
   const handleNavigate = (
     next: AppView,
@@ -253,6 +262,15 @@ function AppRouter() {
     return (
       <>
         <KioskView onNavigate={handleNavigate} />
+        <ToastRegion />
+      </>
+    );
+  }
+
+  if (view === 'customer_screen') {
+    return (
+      <>
+        <CustomerDisplayView onNavigate={handleNavigate} />
         <ToastRegion />
       </>
     );

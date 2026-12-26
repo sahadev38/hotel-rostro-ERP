@@ -352,6 +352,53 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["initialized"]
+    },
+    "TvPairing": {
+      "title": "TvPairing",
+      "description": "PII-free Smart TV live order queue snapshot addressed by an exact 6-digit pairing code.",
+      "type": "object",
+      "properties": {
+        "pairCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[0-9]{6}$" },
+        "restaurantName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "tokens": { "type": "array" },
+        "updatedAtMs": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pairCode", "restaurantName", "active", "tokens", "updatedAtMs"]
+    },
+    "DeliveryRider": {
+      "title": "DeliveryRider",
+      "description": "In-house or partner delivery rider managed by staff/admin.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 5, "maxLength": 32 },
+        "vehicleNo": { "type": "string", "maxLength": 40 },
+        "kind": { "type": "string", "enum": ["in_house", "pathao", "foodmandu"] },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "phone", "kind", "active"]
+    },
+    "DeliveryDispatch": {
+      "title": "DeliveryDispatch",
+      "description": "Rider assignment and COD settlement record for delivery orders.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "riderId": { "type": "string", "maxLength": 128 },
+        "riderName": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["queued", "assigned", "picked_up", "delivered"] },
+        "etaMins": { "type": "number" },
+        "codAmount": { "type": "number" },
+        "codCollected": { "type": "boolean" },
+        "codSettled": { "type": "boolean" },
+        "dispatchedAt": { "type": "string", "maxLength": 40 },
+        "deliveredAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "status", "codAmount", "codCollected", "codSettled"]
     }
   },
   "firestore": {
@@ -362,7 +409,10 @@
     "/shifts/{shiftId}": { "schema": { "$ref": "#/entities/ShiftCloseRecord" }, "description": "Staff-only cash drawer Z-Report snapshots." },
     "/coupons/{couponId}": { "schema": { "$ref": "#/entities/CouponCode" }, "description": "Publicly readable active promo codes; staff-only mutations." },
     "/reservations/{resId}": { "schema": { "$ref": "#/entities/TableReservation" }, "description": "Public create-only reservations; staff read/update/delete." },
-    "/settings/{settingId}": { "schema": { "$ref": "#/entities/RestaurantSettings" }, "description": "Publicly readable restaurant config; staff/admin mutations." },
+    "/settings/{settingId}": { "schema": { "$ref": "#/entities/RestaurantSettings" }, "description": "Publicly readable restaurant config (bistro, frontpage, display); staff/admin mutations." },
+    "/tvPairings/{pairCode}": { "schema": { "$ref": "#/entities/TvPairing" }, "description": "Exact 6-digit code PII-free Smart TV live queue stream; staff-only writes and listing." },
+    "/deliveryRiders/{riderId}": { "schema": { "$ref": "#/entities/DeliveryRider" }, "description": "Staff-only delivery rider directory." },
+    "/deliveryDispatches/{orderId}": { "schema": { "$ref": "#/entities/DeliveryDispatch" }, "description": "Staff-only delivery rider dispatch and COD collection records." },
     "/tables/{tableId}": { "schema": { "$ref": "#/entities/DiningTable" }, "description": "Publicly readable dining tables; staff-only mutations." },
     "/orders/{orderId}": { "schema": { "$ref": "#/entities/OrderRecord" }, "description": "Full orders with PII; public create-only, staff read/update/delete." },
     "/orderStatus/{orderId}": { "schema": { "$ref": "#/entities/OrderStatusPublic" }, "description": "PII-free guest tracking status." },

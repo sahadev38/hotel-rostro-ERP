@@ -11,6 +11,17 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+} from 'firebase/firestore';
+import { db } from '../firebase';
 import { useRestaurant } from '../context/RestaurantContext';
 import type { DeliveryDispatchRecord, DeliveryRider, DispatchStatus, RiderKind } from '../types';
 
@@ -37,7 +48,7 @@ function waUrl(phone: string, text: string): string {
 }
 
 export function DeliveryDispatchView() {
-  const { orders, settings, formatMoney, advanceOrderStatus, notify } = useRestaurant();
+  const { orders, settings, formatMoney, advanceOrderStatus, isStaffAuthorized, notify } = useRestaurant();
 
   const [riders, setRiders] = useState<DeliveryRider[]>(() => {
     try {
@@ -64,6 +75,64 @@ export function DeliveryDispatchView() {
   const [newPhone, setNewPhone] = useState('');
   const [newVehicle, setNewVehicle] = useState('');
   const [newKind, setNewKind] = useState<RiderKind>('in_house');
+  const [cloudSynced, setCloudSynced] = useState(false);
+
+  // Sync riders & dispatches from Firestore when authenticated
+  useEffect(() => {
+    if (!isStaffAuthorized) return;
+    const unsubRiders = onSnapshot(
+      query(collection(db, 'deliveryRiders'), limit(50)),
+      (snap) => {
+        setCloudSynced(true);
+        if (!snap.empty) {
+          const list: DeliveryRider[] = snap.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              name: String(data.name || ''),
+              phone: String(data.phone || ''),
+              vehicleNo: String(data.vehicleNo || 'Bike'),
+              kind: (data.kind as RiderKind) || 'in_house',
+              active: Boolean(data.active),
+            };
+          });
+          setRiders(list);
+        }
+      },
+      () => setCloudSynced(false)
+    );
+
+    const unsubDispatches = onSnapshot(
+      query(collection(db, 'deliveryDispatches'), limit(150)),
+      (snap) => {
+        if (!snap.empty) {
+          const map: Record<string, DeliveryDispatchRecord> = {};
+          snap.docs.forEach((d) => {
+            const data = d.data();
+            map[d.id] = {
+              orderId: d.id,
+              riderId: data.riderId ? String(data.riderId) : undefined,
+              riderName: data.riderName ? String(data.riderName) : undefined,
+              status: (data.status as DispatchStatus) || 'queued',
+              etaMins: typeof data.etaMins === 'number' ? data.etaMins : undefined,
+              codAmount: Number(data.codAmount || 0),
+              codCollected: Boolean(data.codCollected),
+              codSettled: Boolean(data.codSettled),
+              dispatchedAt: data.dispatchedAt ? String(data.dispatchedAt) : undefined,
+              deliveredAt: data.deliveredAt ? String(data.deliveredAt) : undefined,
+            };
+          });
+          setDispatches(map);
+        }
+      },
+      () => {}
+    );
+
+    return () => {
+      unsubRiders();
+      unsubDispatches();
+    };
+  }, [isStaffAuthorized]);
 
   useEffect(() => {
     try {
@@ -122,6 +191,28 @@ export function DeliveryDispatchView() {
     return { queued, active, delivered, pendingCod };
   }, [enriched]);
 
+  const persistDispatchCloud = async (rec: DeliveryDispatchRecord) => {
+    if (!isStaffAuthorized) return;
+    try {
+      const payload: Record<string, unknown> = {
+        orderId: rec.orderId,
+        status: rec.status,
+        codAmount: Number(rec.codAmount || 0),
+        codCollected: Boolean(rec.codCollected),
+        codSettled: Boolean(rec.codSettled),
+        updatedAt: serverTimestamp(),
+      };
+      if (rec.riderId) payload.riderId = rec.riderId;
+      if (rec.riderName) payload.riderName = rec.riderName.slice(0, 80);
+      if (typeof rec.etaMins === 'number') payload.etaMins = rec.etaMins;
+      if (rec.dispatchedAt) payload.dispatchedAt = rec.dispatchedAt;
+      if (rec.deliveredAt) payload.deliveredAt = rec.deliveredAt;
+      await setDoc(doc(db, 'deliveryDispatches', rec.orderId), payload);
+    } catch (err) {
+      console.warn('Could not sync delivery dispatch:', err);
+    }
+  };
+
   const patchDispatch = (orderId: string, baseCod: number, patch: Partial<DeliveryDispatchRecord>) => {
     setDispatches((prev) => {
       const current = prev[orderId] || {
@@ -131,7 +222,9 @@ export function DeliveryDispatchView() {
         codCollected: false,
         codSettled: false,
       };
-      return { ...prev, [orderId]: { ...current, ...patch } };
+      const updated = { ...current, ...patch };
+      void persistDispatchCloud(updated);
+      return { ...prev, [orderId]: updated };
     });
   };
 
@@ -159,6 +252,22 @@ export function DeliveryDispatchView() {
     notify(`Order #${row.ord.orderNumber} marked ${STATUS_META[next].label}`);
   };
 
+  const persistRiderCloud = async (r: DeliveryRider) => {
+    if (!isStaffAuthorized) return;
+    try {
+      await setDoc(doc(db, 'deliveryRiders', r.id), {
+        name: r.name.slice(0, 80),
+        phone: r.phone.slice(0, 32),
+        vehicleNo: r.vehicleNo.slice(0, 40),
+        kind: r.kind,
+        active: r.active,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      console.warn('Could not sync delivery rider:', err);
+    }
+  };
+
   const handleAddRider = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim() || !newPhone.trim()) return;
@@ -171,6 +280,7 @@ export function DeliveryDispatchView() {
       active: true,
     };
     setRiders((prev) => [...prev, r]);
+    void persistRiderCloud(r);
     setNewName('');
     setNewPhone('');
     setNewVehicle('');
@@ -209,6 +319,7 @@ export function DeliveryDispatchView() {
           </h2>
           <p className="text-sm text-[#4B5B54]">
             Assign in-house or Pathao riders, send WhatsApp ETAs, and reconcile Cash-on-Delivery (COD) NPR collections.
+            {cloudSynced ? ' · Synced live across staff devices' : ''}
           </p>
         </div>
 
@@ -485,9 +596,11 @@ export function DeliveryDispatchView() {
               </div>
               <div className="flex items-center gap-1.5">
                 <button
-                  onClick={() =>
-                    setRiders((prev) => prev.map((x) => (x.id === r.id ? { ...x, active: !x.active } : x)))
-                  }
+                  onClick={() => {
+                    const updated = { ...r, active: !r.active };
+                    setRiders((prev) => prev.map((x) => (x.id === r.id ? updated : x)));
+                    void persistRiderCloud(updated);
+                  }}
                   className={`px-2 py-1 rounded text-[10px] font-bold cursor-pointer ${
                     r.active ? 'bg-[#ECFDF5] text-[#047857]' : 'bg-[#F3F4F6] text-[#6D7D76]'
                   }`}
@@ -495,7 +608,12 @@ export function DeliveryDispatchView() {
                   {r.active ? 'ON DUTY' : 'OFF'}
                 </button>
                 <button
-                  onClick={() => setRiders((prev) => prev.filter((x) => x.id !== r.id))}
+                  onClick={() => {
+                    setRiders((prev) => prev.filter((x) => x.id !== r.id));
+                    if (isStaffAuthorized) {
+                      void deleteDoc(doc(db, 'deliveryRiders', r.id)).catch(() => {});
+                    }
+                  }}
                   className="p-1 text-[#6D7D76] hover:text-[#B91C1C] cursor-pointer"
                   title="Remove rider"
                 >

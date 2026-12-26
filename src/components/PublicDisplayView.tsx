@@ -41,6 +41,19 @@ import {
   type YouTubeItem,
 } from '../utils/displayStore';
 import { DEFAULT_KDS_CHIME_SETTINGS, playKdsChime } from '../utils/kdsChime';
+import {
+  generateSixDigitCode,
+  isValidPairCode,
+  loadHostPairCode,
+  loadSavedTvPairCode,
+  publishTvPairingTokens,
+  pushDisplayConfigToCloud,
+  revokeTvPairing,
+  saveHostPairCode,
+  saveTvPairCode,
+  subscribeDisplayConfigCloud,
+  subscribeTvPairing,
+} from '../utils/displayCloudSync';
 import { DisplayStudioDrawer } from './DisplayStudioDrawer';
 import type { AppView } from '../types';
 
@@ -87,10 +100,75 @@ export function PublicDisplayView({ onNavigate }: PublicDisplayViewProps) {
   const hideTimerRef = useRef<number | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
-  const updateConfig = useCallback((next: DisplayConfig) => {
-    const saved = saveDisplayConfig(next);
-    setConfig(saved);
+  const [pairedOrders, setPairedOrders] = useState<DisplayOrderSummary[]>([]);
+  const [activePairCode, setActivePairCode] = useState<string>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search).get('pair') || '';
+      if (isValidPairCode(p)) {
+        saveTvPairCode(p);
+        return p;
+      }
+    } catch {
+      // ignore
+    }
+    return loadSavedTvPairCode();
+  });
+  const [pairDraft, setPairDraft] = useState('');
+  const [pairStatus, setPairStatus] = useState<'idle' | 'connected' | 'missing' | 'error'>('idle');
+  const [hostPairCode, setHostPairCode] = useState<string>(() => loadHostPairCode());
+
+  const updateConfig = useCallback(
+    (next: DisplayConfig) => {
+      const saved = saveDisplayConfig(next);
+      setConfig(saved);
+      if (isStaffAuthorized) {
+        void pushDisplayConfigToCloud(saved);
+      }
+    },
+    [isStaffAuthorized]
+  );
+
+  // Subscribe to cloud TV display config & offers from Firestore (preserving device-local offline media)
+  useEffect(() => {
+    return subscribeDisplayConfigCloud((cloudCfg) => {
+      setConfig((prev) => {
+        const cloudTs = typeof cloudCfg.updatedAt === 'number' ? cloudCfg.updatedAt : 0;
+        if (cloudTs && prev.updatedAt && cloudTs <= prev.updatedAt) return prev;
+        return {
+          ...prev,
+          ...cloudCfg,
+          offlineVideos: prev.offlineVideos,
+          offlineAudio: prev.offlineAudio,
+          youtubeItems: Array.isArray(cloudCfg.youtubeItems) ? cloudCfg.youtubeItems : prev.youtubeItems,
+          offers: Array.isArray(cloudCfg.offers) && cloudCfg.offers.length > 0 ? cloudCfg.offers : prev.offers,
+        };
+      });
+    });
   }, []);
+
+  // Subscribe standalone Smart TV to a 6-digit pairing document
+  useEffect(() => {
+    if (!activePairCode) {
+      setPairedOrders([]);
+      setPairStatus('idle');
+      return;
+    }
+    return subscribeTvPairing(
+      activePairCode,
+      (data) => {
+        if (!data || !data.active) {
+          setPairedOrders([]);
+          setPairStatus('missing');
+          return;
+        }
+        setPairStatus('connected');
+        setPairedOrders(Array.isArray(data.tokens) ? (data.tokens as DisplayOrderSummary[]) : []);
+      },
+      () => {
+        setPairStatus('error');
+      }
+    );
+  }, [activePairCode]);
 
   // Clock tick
   useEffect(() => {
@@ -144,7 +222,7 @@ export function PublicDisplayView({ onNavigate }: PublicDisplayViewProps) {
     }
   }, [notify]);
 
-  // Real live orders (staff auth or cross-tab POS broadcast)
+  // Real live orders (staff auth, paired Smart TV code, or cross-tab POS broadcast)
   const realLiveOrders: DisplayOrderSummary[] = useMemo(() => {
     if (isStaffAuthorized && orders.length > 0) {
       return orders.slice(0, 40).map((o) => ({
@@ -157,10 +235,40 @@ export function PublicDisplayView({ onNavigate }: PublicDisplayViewProps) {
         updatedAtMs: o.updatedAt?.getTime?.() || Date.now(),
       }));
     }
+    if (pairedOrders.length > 0 || pairStatus === 'connected') {
+      return pairedOrders;
+    }
     return broadcastOrders;
-  }, [isStaffAuthorized, orders, broadcastOrders]);
+  }, [isStaffAuthorized, orders, pairedOrders, pairStatus, broadcastOrders]);
 
-  const showingDemoOrders = realLiveOrders.length === 0 && demoEnabled;
+  const handleGeneratePairCode = useCallback(async () => {
+    const code = generateSixDigitCode();
+    setHostPairCode(code);
+    saveHostPairCode(code);
+    const snapshot: DisplayOrderSummary[] = orders.slice(0, 40).map((o) => ({
+      id: o.id,
+      orderNumber: o.orderNumber,
+      fulfillment: o.fulfillment,
+      tableNumber: o.tableNumber,
+      itemCount: o.items.reduce((s, i) => s + i.qty, 0),
+      status: o.status,
+      updatedAtMs: o.updatedAt?.getTime?.() || Date.now(),
+    }));
+    const ok = await publishTvPairingTokens(code, settings.restaurantName, snapshot);
+    if (ok) notify(`TV Pairing Code ${code} active & streaming live.`);
+    else notify('Could not publish pairing code. Check connection.', 'amber');
+  }, [orders, settings.restaurantName, notify]);
+
+  const handleRevokePairCode = useCallback(async () => {
+    if (hostPairCode) {
+      await revokeTvPairing(hostPairCode);
+    }
+    setHostPairCode('');
+    saveHostPairCode('');
+    notify('Disconnected paired TV code.');
+  }, [hostPairCode, notify]);
+
+  const showingDemoOrders = realLiveOrders.length === 0 && pairStatus !== 'connected' && demoEnabled;
   const liveOrders = showingDemoOrders ? demoOrders : realLiveOrders;
 
   // Cycle demo order queue gently every 11s when no real live orders are connected
@@ -735,21 +843,78 @@ export function PublicDisplayView({ onNavigate }: PublicDisplayViewProps) {
               Live Order Status · अर्डर स्थिति
             </h2>
             <p className={`text-xs ${muted}`}>
-              {showingDemoOrders
-                ? 'Demo queue cycling live · Sign in on POS for real orders'
-                : 'Ready tokens announce automatically · तयार भएपछि नम्बर बोलाइन्छ'}
+              {pairStatus === 'connected'
+                ? `Paired TV Live · Code ${activePairCode}`
+                : showingDemoOrders
+                  ? 'Demo queue cycling live · Pair a 6-digit code for real tokens'
+                  : 'Ready tokens announce automatically · तयार भएपछि नम्बर बोलाइन्छ'}
             </p>
           </div>
-          {showingDemoOrders && (
-            <button
-              type="button"
-              onClick={() => setDemoEnabled(false)}
-              className={`px-2.5 h-7 rounded-md border text-[11px] font-medium shrink-0 cursor-pointer ${
-                isDark ? 'border-white/15 text-white/70 hover:text-white' : 'border-[#DCE3DF] text-[#6D7D76]'
-              }`}
-            >
-              Hide Demo
-            </button>
+          {!isStaffAuthorized && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {pairStatus === 'connected' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveTvPairCode('');
+                    setActivePairCode('');
+                    setPairStatus('idle');
+                  }}
+                  className={`px-2.5 h-7 rounded-md border text-[11px] font-medium shrink-0 cursor-pointer ${
+                    isDark ? 'border-white/20 text-white/80 hover:text-white' : 'border-[#DCE3DF] text-[#4B5B54]'
+                  }`}
+                >
+                  Unpair
+                </button>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const clean = pairDraft.replace(/\D/g, '').slice(0, 6);
+                    if (!isValidPairCode(clean)) {
+                      notify('Enter a 6-digit TV pairing code from POS Studio.', 'amber');
+                      return;
+                    }
+                    saveTvPairCode(clean);
+                    setActivePairCode(clean);
+                    setPairDraft('');
+                  }}
+                  className="flex items-center gap-1"
+                >
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={pairDraft}
+                    onChange={(e) => setPairDraft(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="6-digit code"
+                    aria-label="6-digit TV pairing code"
+                    className={`w-24 h-7 px-2 rounded-md border text-[11px] font-mono tabular-nums ${
+                      isDark
+                        ? 'bg-black/30 border-white/15 text-white placeholder:text-white/40'
+                        : 'bg-[#F6F8F7] border-[#DCE3DF] text-[#121A16]'
+                    }`}
+                  />
+                  <button
+                    type="submit"
+                    className="px-2.5 h-7 rounded-md bg-[#047857] text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    Pair TV
+                  </button>
+                </form>
+              )}
+              {showingDemoOrders && (
+                <button
+                  type="button"
+                  onClick={() => setDemoEnabled(false)}
+                  className={`px-2 h-7 rounded-md border text-[11px] font-medium shrink-0 cursor-pointer ${
+                    isDark ? 'border-white/15 text-white/70 hover:text-white' : 'border-[#DCE3DF] text-[#6D7D76]'
+                  }`}
+                >
+                  Hide Demo
+                </button>
+              )}
+            </div>
           )}
           {!isStaffAuthorized && realLiveOrders.length === 0 && !showingDemoOrders && (
             <form
@@ -1275,6 +1440,10 @@ export function PublicDisplayView({ onNavigate }: PublicDisplayViewProps) {
             }
           }}
           onOpenKiosk={() => onNavigate('kiosk')}
+          isStaffAuthorized={isStaffAuthorized}
+          hostPairCode={hostPairCode}
+          onGeneratePairCode={() => void handleGeneratePairCode()}
+          onRevokePairCode={() => void handleRevokePairCode()}
           notify={notify}
         />
       )}

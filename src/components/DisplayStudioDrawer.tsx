@@ -41,6 +41,10 @@ interface DisplayStudioDrawerProps {
   onJumpVideo?: (source: 'youtube' | 'offline', id: string) => void;
   onJumpAudio?: (id: string) => void;
   onOpenKiosk: () => void;
+  isStaffAuthorized?: boolean;
+  hostPairCode?: string;
+  onGeneratePairCode?: () => void;
+  onRevokePairCode?: () => void;
   notify: (msg: string, tone?: 'emerald' | 'amber' | 'crimson') => void;
 }
 
@@ -53,6 +57,10 @@ export function DisplayStudioDrawer({
   onJumpVideo,
   onJumpAudio,
   onOpenKiosk,
+  isStaffAuthorized,
+  hostPairCode,
+  onGeneratePairCode,
+  onRevokePairCode,
   notify,
 }: DisplayStudioDrawerProps) {
   const [tab, setTab] = useState<StudioTab>('video');
@@ -913,6 +921,65 @@ export function DisplayStudioDrawer({
                   </select>
                 </div>
               </div>
+
+              {/* Standalone Smart TV 6-Digit Pairing */}
+              {isStaffAuthorized && (
+                <div className="p-4 rounded-xl bg-[#ECFDF5] border border-[#A7F3D0] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-[#064E3B]">
+                        Smart TV 6-Digit Pairing Code (Cloud Sync)
+                      </p>
+                      <p className="text-[11px] text-[#047857]">
+                        Open <span className="font-mono">/?mode=display</span> on any Smart TV and enter this code to stream live order tokens (PII-free).
+                      </p>
+                    </div>
+                  </div>
+                  {hostPairCode ? (
+                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                      <span className="px-4 py-2 rounded-lg bg-white border border-[#047857] font-mono text-xl font-bold tracking-[0.22em] text-[#064E3B] tabular-nums">
+                        {hostPairCode}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const url = `${window.location.origin}${window.location.pathname}?mode=display&pair=${hostPairCode}`;
+                          navigator.clipboard?.writeText(url).catch(() => {});
+                          setCopiedKey('pair');
+                          setTimeout(() => setCopiedKey(null), 2000);
+                          notify('Copied paired TV link.');
+                        }}
+                        className="px-3 py-2 rounded-lg bg-white border border-[#A7F3D0] text-xs font-semibold text-[#064E3B] inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedKey === 'pair' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        Copy Paired TV URL
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onGeneratePairCode?.()}
+                        className="px-3 py-2 rounded-lg bg-[#047857] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        New Code
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRevokePairCode?.()}
+                        className="px-3 py-2 rounded-lg border border-[#FECACA] bg-white text-[#B91C1C] text-xs font-semibold cursor-pointer"
+                      >
+                        Disconnect TV
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onGeneratePairCode?.()}
+                      className="px-4 py-2 rounded-lg bg-[#047857] text-white text-xs font-semibold hover:bg-[#065F46] cursor-pointer"
+                    >
+                      Generate 6-Digit TV Pairing Code
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Shareable TV / Kiosk Links */}
               <div className="p-4 rounded-xl bg-[#F6F8F7] border border-[#DCE3DF] space-y-2.5">

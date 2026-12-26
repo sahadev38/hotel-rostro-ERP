@@ -19,6 +19,7 @@ import {
 import { AgingReportPanel, ReconciliationPanel } from './AccountingExtras';
 import { ProfitabilityPanel } from './ProfitabilityPanel';
 import { CreditNotesAuditPanel } from './CreditNotesAuditPanel';
+import { CashierReconciliationPanel } from './CashierReconciliationPanel';
 
 type AcctTab =
   | 'pnl'
@@ -28,6 +29,7 @@ type AcctTab =
   | 'credit_notes'
   | 'aging'
   | 'reconcile'
+  | 'daily_recon'
   | 'aggregators'
   | 'expenses'
   | 'shift'
@@ -505,6 +507,7 @@ export function AccountingView() {
             ['credit_notes', `Credit Notes (${fCreditNotes.length})`],
             ['aging', 'Aging (30/60/90+)'],
             ['reconcile', 'Wallet/Bank Reconcile'],
+            ['daily_recon', 'Daily Cashier Variance'],
             ['aggregators', 'Aggregators'],
             ['tax', `${settings.taxLabel} Return`],
             ['shift', 'Cash Handover / Z-Report'],
@@ -1132,6 +1135,8 @@ export function AccountingView() {
       {tab === 'aging' && <AgingReportPanel />}
 
       {tab === 'reconcile' && <ReconciliationPanel />}
+
+      {tab === 'daily_recon' && <CashierReconciliationPanel />}
     </div>
   );
 }

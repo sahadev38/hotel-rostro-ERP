@@ -90,6 +90,7 @@ const NAV_GROUPS: Array<{ title: string; hotelOnly?: boolean; ownerOnly?: boolea
       { id: 'delivery', labelKey: 'delivery', icon: Bike, roles: ['admin', 'manager', 'server', 'front_desk'] },
       { id: 'qr_studio', labelKey: 'qr_studio', icon: QrCode, roles: ['admin', 'manager', 'server'] },
       { id: 'public_display', labelKey: 'public_display', icon: Tv, roles: ['admin', 'manager', 'server', 'front_desk'] },
+      { id: 'customer_screen', labelKey: 'customer_screen', icon: CreditCard, roles: ['admin', 'manager', 'server', 'front_desk'] },
       { id: 'kiosk', labelKey: 'kiosk', icon: TabletSmartphone, roles: ['admin', 'manager', 'server', 'front_desk'] },
       { id: 'alerts', labelKey: 'alerts', icon: Bell, roles: ['admin', 'manager', 'server', 'kitchen', 'front_desk', 'housekeeping'] },
     ],

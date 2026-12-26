@@ -600,12 +600,47 @@ service cloud.firestore {
       allow delete: if isValidId(couponId) && isStaffOrAdmin();
     }
 
+    function isValidDisplayConfig(d) {
+      return d is map &&
+        d.keys().hasAll(['layout', 'theme', 'videoSource', 'musicSource', 'offers', 'youtubeItems', 'updatedAt']) &&
+        d.keys().hasOnly([
+          'layout', 'theme', 'videoSource', 'videoMuted', 'videoVolume',
+          'musicSource', 'ambientMood', 'musicVolume', 'musicShuffle', 'musicLoop',
+          'autoIncludeCoupons', 'offerRotationSec', 'showClock', 'showTicker', 'tickerText',
+          'showQrCard', 'qrTarget', 'announceReadyVoice', 'kioskIdleSec',
+          'youtubeItems', 'offers', 'updatedAt'
+        ]) &&
+        d.layout in ['split', 'video', 'orders', 'offers'] &&
+        d.theme in ['dark_tv', 'light_bistro'] &&
+        d.videoSource in ['youtube', 'offline', 'mixed'] &&
+        (!('videoMuted' in d) || d.videoMuted is bool) &&
+        (!('videoVolume' in d) || isNonNegNumber(d.videoVolume, 1)) &&
+        d.musicSource in ['offline', 'ambient', 'off'] &&
+        (!('ambientMood' in d) || d.ambientMood in ['acoustic', 'himalayan', 'lofi']) &&
+        (!('musicVolume' in d) || isNonNegNumber(d.musicVolume, 1)) &&
+        (!('musicShuffle' in d) || d.musicShuffle is bool) &&
+        (!('musicLoop' in d) || d.musicLoop is bool) &&
+        (!('autoIncludeCoupons' in d) || d.autoIncludeCoupons is bool) &&
+        (!('offerRotationSec' in d) || isNonNegNumber(d.offerRotationSec, 120)) &&
+        (!('showClock' in d) || d.showClock is bool) &&
+        (!('showTicker' in d) || d.showTicker is bool) &&
+        isOptionalString(d, 'tickerText', 500) &&
+        (!('showQrCard' in d) || d.showQrCard is bool) &&
+        (!('qrTarget' in d) || d.qrTarget in ['storefront', 'kiosk', 'table_4']) &&
+        (!('announceReadyVoice' in d) || d.announceReadyVoice is bool) &&
+        (!('kioskIdleSec' in d) || isNonNegNumber(d.kioskIdleSec, 600)) &&
+        d.youtubeItems is list && d.youtubeItems.size() <= 25 &&
+        d.offers is list && d.offers.size() <= 25 &&
+        (d.updatedAt is int || d.updatedAt is float || d.updatedAt is timestamp);
+    }
+
     match /settings/{settingId} {
       allow get: if isValidId(settingId);
       allow list: if false;
       allow create, update: if isStaffOrAdmin() && (
         (settingId == 'bistro' && isValidSettings(incoming())) ||
-        (settingId == 'frontpage' && isValidFrontpageConfig(incoming()))
+        (settingId == 'frontpage' && isValidFrontpageConfig(incoming())) ||
+        (settingId == 'display' && isValidDisplayConfig(incoming()))
       );
       allow delete: if false;
     }
@@ -1148,6 +1183,59 @@ service cloud.firestore {
         incoming().status in ['pending', 'approved', 'dismissed'] &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'convertedTenantId']);
       allow delete: if isValidId(reqId) && isBootstrappedAdmin();
+    }
+
+    // ---------- Smart TV 6-Digit Pairing Stream (PII-Free, Exact Code Get Only) ----------
+    match /tvPairings/{pairCode} {
+      allow get: if pairCode.matches('^[0-9]{6}$');
+      allow list: if isStaffOrAdmin();
+      allow create, update: if pairCode.matches('^[0-9]{6}$') && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['pairCode', 'restaurantName', 'active', 'tokens', 'updatedAtMs']) &&
+        incoming().keys().hasOnly(['pairCode', 'restaurantName', 'active', 'tokens', 'updatedAtMs', 'updatedAt']) &&
+        incoming().pairCode == pairCode &&
+        incoming().restaurantName is string && incoming().restaurantName.size() >= 1 && incoming().restaurantName.size() <= 80 &&
+        incoming().active is bool &&
+        incoming().tokens is list && incoming().tokens.size() <= 40 &&
+        isNonNegNumber(incoming().updatedAtMs, 999999999999999) &&
+        (!('updatedAt' in incoming()) || incoming().updatedAt is timestamp);
+      allow delete: if pairCode.matches('^[0-9]{6}$') && isStaffOrAdmin();
+    }
+
+    // ---------- Delivery Riders & COD Dispatches (Staff/Admin Only) ----------
+    match /deliveryRiders/{riderId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create, update: if isValidId(riderId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['name', 'phone', 'kind', 'active']) &&
+        incoming().keys().hasOnly(['name', 'phone', 'vehicleNo', 'kind', 'active', 'updatedAt']) &&
+        incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 80 &&
+        incoming().phone is string && incoming().phone.size() >= 5 && incoming().phone.size() <= 32 &&
+        isOptionalString(incoming(), 'vehicleNo', 40) &&
+        incoming().kind in ['in_house', 'pathao', 'foodmandu'] &&
+        incoming().active is bool &&
+        (!('updatedAt' in incoming()) || incoming().updatedAt is timestamp);
+      allow delete: if isValidId(riderId) && isStaffOrAdmin();
+    }
+
+    match /deliveryDispatches/{orderId} {
+      allow get, list: if isStaffOrAdmin();
+      allow create, update: if isValidId(orderId) && isStaffOrAdmin() &&
+        incoming().keys().hasAll(['orderId', 'status', 'codAmount', 'codCollected', 'codSettled']) &&
+        incoming().keys().hasOnly([
+          'orderId', 'riderId', 'riderName', 'status', 'etaMins',
+          'codAmount', 'codCollected', 'codSettled', 'dispatchedAt', 'deliveredAt', 'updatedAt'
+        ]) &&
+        incoming().orderId == orderId &&
+        isOptionalString(incoming(), 'riderId', 128) &&
+        isOptionalString(incoming(), 'riderName', 80) &&
+        incoming().status in ['queued', 'assigned', 'picked_up', 'delivered'] &&
+        (!('etaMins' in incoming()) || isNonNegNumber(incoming().etaMins, 300)) &&
+        isNonNegNumber(incoming().codAmount, 5000000) &&
+        incoming().codCollected is bool &&
+        incoming().codSettled is bool &&
+        isOptionalString(incoming(), 'dispatchedAt', 40) &&
+        isOptionalString(incoming(), 'deliveredAt', 40) &&
+        (!('updatedAt' in incoming()) || incoming().updatedAt is timestamp);
+      allow delete: if isValidId(orderId) && isAdmin();
     }
   }
 }

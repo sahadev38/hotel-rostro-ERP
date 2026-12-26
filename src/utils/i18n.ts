@@ -49,6 +49,7 @@ const DICT = {
   delivery: { en: 'Delivery & Riders', ne: 'डेलिभरी र राइडर' },
   public_display: { en: 'Public TV Display', ne: 'टिभी डिस्प्ले' },
   kiosk: { en: 'Self-Order Kiosk', ne: 'सेल्फ-अर्डर किओस्क' },
+  customer_screen: { en: 'Customer Screen', ne: 'ग्राहक स्क्रिन' },
 } as const;
 
 export type I18nKey = keyof typeof DICT;

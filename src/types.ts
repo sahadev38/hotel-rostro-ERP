@@ -99,7 +99,8 @@ export type AppView =
   | 'saas_pricing'
   | 'delivery'
   | 'public_display'
-  | 'kiosk';
+  | 'kiosk'
+  | 'customer_screen';
 
 export interface MenuItem {
   id: string;
@@ -736,7 +737,7 @@ export const DEFAULT_SETTINGS: RestaurantSettings = {
 
 export const DEFAULT_FRONTPAGE: FrontpageConfig = {
   bannerEnabled: true,
-  bannerText: 'Morning Bakehouse Drop: Use code MORNING10 for 10% off orders above $10.',
+  bannerText: 'Morning Bakehouse Drop: Use code MORNING10 for 10% off orders above NPR 1,000.',
   heroEyebrow: 'Seasonal kitchen · Daily bakehouse · Live menu',
   heroTitle: 'Fresh plates, espresso, and effortless ordering.',
   heroSubtitle: 'Customize every dish or drink with milk choices and add-ons, order for pickup or delivery, or reserve a sunlit table in seconds.',
@@ -752,10 +753,10 @@ export const DEFAULT_FRONTPAGE: FrontpageConfig = {
   storyEnabled: true,
   storyTitle: 'Crafted from local farms, synced straight to our kitchen.',
   storyBody: 'Every morning our bakers pull laminated croissants and sourdough loaves straight from the hearth while our kitchen prepares seasonal grain bowls and cold-pressed tonics using ingredients from trusted regional farms.',
-  contactPhone: '(555) 204-8820',
-  contactEmail: 'hello@greenleafbistro.com',
-  instagramHandle: '@greenleafbistro',
-  footerNote: '© Greenleaf Bistro. Freshly made daily.',
+  contactPhone: '+977 01-5528410',
+  contactEmail: 'hello@greenleafbistro.com.np',
+  instagramHandle: '@greenleafbistro.np',
+  footerNote: '© Greenleaf Bistro Nepal. Freshly made daily.',
 };
 
 export const CUSTOMER_SEGMENTS: CustomerSegment[] = ['Regular', 'VIP', 'Corporate', 'Wholesale'];
@@ -1275,4 +1276,62 @@ export interface HeldPosTab {
   discountPct: number;
   cart: CartItem[];
   savedAt: string;
+}
+
+export interface TvPairingToken {
+  id: string;
+  orderNumber: number;
+  fulfillment: FulfillmentType;
+  tableNumber?: number;
+  itemCount: number;
+  status: OrderStatus;
+  updatedAtMs: number;
+}
+
+export interface TvPairingDoc {
+  pairCode: string;
+  restaurantName: string;
+  active: boolean;
+  tokens: TvPairingToken[];
+  updatedAtMs: number;
+}
+
+export interface CustomerScreenCartLine {
+  cartKey: string;
+  name: string;
+  nameNp?: string;
+  qty: number;
+  unitPrice: number;
+  lineTotal: number;
+  modifiersLabel?: string;
+}
+
+export interface CustomerScreenPayload {
+  restaurantName: string;
+  currencySymbol: string;
+  mode: 'idle' | 'cart' | 'payment' | 'thankyou';
+  fulfillment: FulfillmentType;
+  tableNumber?: number;
+  lines: CustomerScreenCartLine[];
+  subtotal: number;
+  discount: number;
+  serviceCharge: number;
+  tax: number;
+  tip: number;
+  total: number;
+  paymentMethod?: 'fonepay' | 'esewa' | 'khalti' | 'bank' | 'cash' | 'card' | 'split';
+  qrPayload?: string;
+  esewaId?: string;
+  khaltiId?: string;
+  bankAccountInfo?: string;
+  fonepayLabel?: string;
+  lastOrderNumber?: number;
+  updatedAtMs: number;
+}
+
+export interface OperatorProfile {
+  id: string;
+  name: string;
+  role: StaffRole;
+  pin: string; // 4-digit quick-switch PIN on shared tablet
 }

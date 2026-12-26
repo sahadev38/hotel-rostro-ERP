@@ -29,6 +29,7 @@ import {
   type KdsChimeSettings,
 } from '../utils/kdsChime';
 import { KITCHEN_STATIONS, type OrderRecord, type OrderStatus } from '../types';
+import { StaffPinSwitcher } from './StaffPinSwitcher';
 
 function formatElapsed(createdAt: Date, nowMs: number): { label: string; minutes: number } {
   const diffSec = Math.max(0, Math.floor((nowMs - createdAt.getTime()) / 1000));
@@ -41,7 +42,7 @@ function formatElapsed(createdAt: Date, nowMs: number): { label: string; minutes
 }
 
 export function KdsView() {
-  const { menu, orders, settings, advanceOrderStatus, speakTest } = useRestaurant();
+  const { menu, orders, settings, advanceOrderStatus, speakTest, notify } = useRestaurant();
   const { activeCheckedInReservations, kpis } = useHotel();
   const mealForecast = useMemo(
     () => computeMealPlanForecast(activeCheckedInReservations),
@@ -237,6 +238,10 @@ export function KdsView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <StaffPinSwitcher
+            contextLabel="KDS"
+            onSwitch={(op) => notify(`Switched active KDS operator to ${op.name}`)}
+          />
           <div className="flex items-center gap-4 text-sm font-mono tabular-nums bg-white border border-[#DCE3DF] rounded-lg px-4 py-2">
             <span className="text-[#121A16]">New: <strong>{counts.new}</strong></span>
             <span className="text-[#B45309]">Prep: <strong>{counts.preparing}</strong></span>
