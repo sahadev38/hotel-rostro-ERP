@@ -8,6 +8,10 @@ export type KdsChimePreset =
 export interface KdsChimeSettings {
   enabled: boolean;
   preset: KdsChimePreset;
+  tableQrPreset: KdsChimePreset;
+  takeawayPreset: KdsChimePreset;
+  alertTableQr: boolean;
+  alertTakeaway: boolean;
   volume: number; // 0..1
   repeats: 1 | 2 | 3;
   overdueAlert: boolean;
@@ -19,6 +23,10 @@ export const KDS_CHIME_STORAGE_KEY = 'greenleaf_kds_chime_settings_v1';
 export const DEFAULT_KDS_CHIME_SETTINGS: KdsChimeSettings = {
   enabled: true,
   preset: 'bell',
+  tableQrPreset: 'double_ding',
+  takeawayPreset: 'marimba',
+  alertTableQr: true,
+  alertTakeaway: true,
   volume: 0.65,
   repeats: 1,
   overdueAlert: true,
@@ -148,12 +156,25 @@ function playSinglePreset(
 
 export function playKdsChime(
   settings: KdsChimeSettings,
-  opts?: { preset?: KdsChimePreset; repeats?: number; isBarOrder?: boolean; isOverdue?: boolean }
+  opts?: {
+    preset?: KdsChimePreset;
+    orderKind?: 'table_qr' | 'takeaway' | 'standard';
+    repeats?: number;
+    isBarOrder?: boolean;
+    isOverdue?: boolean;
+  }
 ): boolean {
   const ctx = getAudioContext();
   if (!ctx) return false;
 
-  const preset = opts?.isOverdue ? 'urgent_pulse' : (opts?.preset ?? settings.preset);
+  const kindPreset =
+    opts?.orderKind === 'table_qr'
+      ? settings.tableQrPreset
+      : opts?.orderKind === 'takeaway'
+        ? settings.takeawayPreset
+        : settings.preset;
+
+  const preset = opts?.isOverdue ? 'urgent_pulse' : (opts?.preset ?? kindPreset);
   const repeats = opts?.repeats ?? settings.repeats;
   const pitchMul = opts?.isBarOrder && settings.barBrightShift ? 1.18 : 1.0;
 
@@ -174,14 +195,17 @@ export function loadKdsChimeSettings(): KdsChimeSettings {
     const raw = localStorage.getItem(KDS_CHIME_STORAGE_KEY);
     if (!raw) return DEFAULT_KDS_CHIME_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<KdsChimeSettings>;
-    const validPreset: KdsChimePreset = KDS_CHIME_PRESETS.some((p) => p.id === parsed.preset)
-      ? (parsed.preset as KdsChimePreset)
-      : DEFAULT_KDS_CHIME_SETTINGS.preset;
+    const validOf = (val: unknown, fallback: KdsChimePreset): KdsChimePreset =>
+      KDS_CHIME_PRESETS.some((p) => p.id === val) ? (val as KdsChimePreset) : fallback;
     const repeats: 1 | 2 | 3 =
       parsed.repeats === 2 || parsed.repeats === 3 ? parsed.repeats : 1;
     return {
       enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : true,
-      preset: validPreset,
+      preset: validOf(parsed.preset, DEFAULT_KDS_CHIME_SETTINGS.preset),
+      tableQrPreset: validOf(parsed.tableQrPreset, DEFAULT_KDS_CHIME_SETTINGS.tableQrPreset),
+      takeawayPreset: validOf(parsed.takeawayPreset, DEFAULT_KDS_CHIME_SETTINGS.takeawayPreset),
+      alertTableQr: typeof parsed.alertTableQr === 'boolean' ? parsed.alertTableQr : true,
+      alertTakeaway: typeof parsed.alertTakeaway === 'boolean' ? parsed.alertTakeaway : true,
       volume:
         typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
           ? Math.max(0, Math.min(1, parsed.volume))

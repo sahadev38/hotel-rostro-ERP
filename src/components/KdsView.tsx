@@ -54,6 +54,12 @@ export function KdsView() {
   const [chimeSettings, setChimeSettings] = useState<KdsChimeSettings>(() => loadKdsChimeSettings());
   const [chimeOpen, setChimeOpen] = useState(false);
   const [highlightedIds, setHighlightedIds] = useState<Set<string>>(() => new Set());
+  const [recentAlert, setRecentAlert] = useState<{
+    orderNumber: number;
+    kind: 'table_qr' | 'takeaway' | 'standard';
+    label: string;
+    isBarOnly: boolean;
+  } | null>(null);
   const seenOrderIdsRef = useRef<Set<string> | null>(null);
   const overdueAlertedRef = useRef<Set<string>>(new Set());
 
@@ -65,12 +71,23 @@ export function KdsView() {
     });
   };
 
+  // Unlock browser AudioContext automatically on the first user interaction inside KDS
+  useEffect(() => {
+    const unlock = () => unlockKdsAudio();
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
 
-  // Automatically chime on brand-new incoming KDS orders (skips initial mount snapshot)
+  // Automatically chime with distinct tones on incoming Table QR, Takeaway, or standard KDS orders
   useEffect(() => {
     const currentNew = orders.filter((o) => o.status === 'new');
     if (seenOrderIdsRef.current === null) {
@@ -85,10 +102,47 @@ export function KdsView() {
     currentNew.forEach((o) => seenOrderIdsRef.current!.add(o.id));
     if (arrived.length === 0) return;
 
-    if (chimeSettings.enabled) {
-      const hasOnlyBar = arrived.every((o) => o.items.every((i) => i.station === 'Espresso Bar'));
-      playKdsChime(chimeSettings, { isBarOrder: hasOnlyBar });
+    const classifyOrder = (o: OrderRecord): 'table_qr' | 'takeaway' | 'standard' => {
+      if (o.source === 'table_qr') return 'table_qr';
+      if (o.fulfillment === 'pickup') return 'takeaway';
+      return 'standard';
+    };
+
+    const primaryOrder =
+      arrived.find((o) => o.source === 'table_qr') ||
+      arrived.find((o) => o.fulfillment === 'pickup') ||
+      arrived[0];
+    const orderKind = classifyOrder(primaryOrder);
+    const hasOnlyBar = arrived.every((o) => o.items.every((i) => i.station === 'Espresso Bar'));
+
+    const shouldChime =
+      chimeSettings.enabled &&
+      (orderKind === 'table_qr'
+        ? chimeSettings.alertTableQr
+        : orderKind === 'takeaway'
+          ? chimeSettings.alertTakeaway
+          : true);
+
+    if (shouldChime) {
+      playKdsChime(chimeSettings, { orderKind, isBarOrder: hasOnlyBar });
     }
+
+    const label =
+      orderKind === 'table_qr'
+        ? `Table QR${primaryOrder.tableNumber ? ` · Table ${primaryOrder.tableNumber}` : ''}`
+        : orderKind === 'takeaway'
+          ? 'Takeaway / Pickup'
+          : primaryOrder.tableNumber
+            ? `Table ${primaryOrder.tableNumber}`
+            : primaryOrder.fulfillment;
+
+    setRecentAlert({
+      orderNumber: primaryOrder.orderNumber,
+      kind: orderKind,
+      label,
+      isBarOnly: hasOnlyBar,
+    });
+
     setHighlightedIds((prev) => {
       const next = new Set(prev);
       arrived.forEach((o) => next.add(o.id));
@@ -100,6 +154,7 @@ export function KdsView() {
         arrived.forEach((o) => next.delete(o.id));
         return next;
       });
+      setRecentAlert(null);
     }, 8000);
     return () => clearTimeout(timer);
   }, [orders, stationFilter, chimeSettings]);
@@ -331,17 +386,87 @@ export function KdsView() {
             </div>
           </div>
 
+          <div className="grid sm:grid-cols-2 gap-3 pt-2 border-t border-[#DCE3DF] text-xs">
+            <div className="space-y-2 p-3 rounded-xl bg-[#F6F8F7] border border-[#DCE3DF]">
+              <label className="inline-flex items-center gap-2 font-semibold text-[#121A16] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={chimeSettings.alertTableQr}
+                  onChange={(e) => updateChimeSettings({ alertTableQr: e.target.checked })}
+                  className="rounded border-[#C3CEC8] text-[#047857]"
+                />
+                Chime on new Table QR orders
+              </label>
+              <select
+                value={chimeSettings.tableQrPreset}
+                onChange={(e) => {
+                  const preset = e.target.value as KdsChimePreset;
+                  updateChimeSettings({ tableQrPreset: preset });
+                  playKdsChime({ ...chimeSettings, tableQrPreset: preset }, { orderKind: 'table_qr', repeats: 1 });
+                }}
+                className="w-full h-9 px-2.5 rounded-lg border border-[#DCE3DF] bg-white text-xs text-[#121A16]"
+              >
+                {KDS_CHIME_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-2 p-3 rounded-xl bg-[#F6F8F7] border border-[#DCE3DF]">
+              <label className="inline-flex items-center gap-2 font-semibold text-[#121A16] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={chimeSettings.alertTakeaway}
+                  onChange={(e) => updateChimeSettings({ alertTakeaway: e.target.checked })}
+                  className="rounded border-[#C3CEC8] text-[#047857]"
+                />
+                Chime on new Takeaway orders
+              </label>
+              <select
+                value={chimeSettings.takeawayPreset}
+                onChange={(e) => {
+                  const preset = e.target.value as KdsChimePreset;
+                  updateChimeSettings({ takeawayPreset: preset });
+                  playKdsChime({ ...chimeSettings, takeawayPreset: preset }, { orderKind: 'takeaway', repeats: 1 });
+                }}
+                className="w-full h-9 px-2.5 rounded-lg border border-[#DCE3DF] bg-white text-xs text-[#121A16]"
+              >
+                {KDS_CHIME_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div className="flex flex-wrap gap-2 pt-2 border-t border-[#DCE3DF]">
             <button
-              onClick={() => playKdsChime(chimeSettings)}
+              onClick={() => playKdsChime(chimeSettings, { orderKind: 'standard' })}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#047857] text-white text-xs font-semibold hover:bg-[#065F46] cursor-pointer"
             >
               <Bell className="w-3.5 h-3.5" />
               Test Kitchen Chime
             </button>
             <button
-              onClick={() => playKdsChime(chimeSettings, { isBarOrder: true })}
+              onClick={() => playKdsChime(chimeSettings, { orderKind: 'table_qr' })}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#047857] text-[#047857] bg-[#ECFDF5] text-xs font-semibold cursor-pointer"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              Test Table QR
+            </button>
+            <button
+              onClick={() => playKdsChime(chimeSettings, { orderKind: 'takeaway' })}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#FDE68A] text-[#B45309] bg-[#FFFBEB] text-xs font-semibold cursor-pointer"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              Test Takeaway
+            </button>
+            <button
+              onClick={() => playKdsChime(chimeSettings, { isBarOrder: true })}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#DCE3DF] text-[#121A16] bg-white text-xs font-semibold cursor-pointer"
             >
               <Volume2 className="w-3.5 h-3.5" />
               Test Bar Pitch
@@ -352,6 +477,47 @@ export function KdsView() {
             >
               <Clock className="w-3.5 h-3.5" />
               Test Overdue Alert
+            </button>
+          </div>
+        </div>
+      )}
+
+      {recentAlert && (
+        <div
+          className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
+            recentAlert.kind === 'table_qr'
+              ? 'bg-[#ECFDF5] border-[#047857] text-[#064E3B]'
+              : recentAlert.kind === 'takeaway'
+                ? 'bg-[#FFFBEB] border-[#D97706] text-[#92400E]'
+                : 'bg-white border-[#047857] text-[#121A16]'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 text-sm">
+            <Bell className="w-4 h-4 shrink-0" />
+            <span className="font-semibold font-mono tabular-nums">
+              New Order #{recentAlert.orderNumber}
+            </span>
+            <span className="opacity-70">·</span>
+            <span className="font-medium">{recentAlert.label}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() =>
+                playKdsChime(chimeSettings, {
+                  orderKind: recentAlert.kind,
+                  isBarOrder: recentAlert.isBarOnly,
+                })
+              }
+              className="px-3 py-1.5 rounded-lg bg-white border border-current/20 text-xs font-semibold cursor-pointer"
+            >
+              Replay Chime
+            </button>
+            <button
+              onClick={() => setRecentAlert(null)}
+              aria-label="Dismiss incoming order alert"
+              className="p-1 opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
